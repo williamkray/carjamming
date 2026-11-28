@@ -8,6 +8,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
 import androidx.preference.PreferenceManager
@@ -16,6 +17,9 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.EXPAND
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PLAY
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TRANSCODE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.universalAudioApi
 import org.jellyfin.sdk.api.operations.ImageApi
@@ -23,6 +27,7 @@ import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.MediaStreamProtocol
 
 @OptIn(UnstableApi::class)
 class MediaItemFactory(
@@ -222,9 +227,8 @@ class MediaItemFactory(
         // tracks within the same album, which seems weird.
         val artUrl = artUri(item.albumId ?: item.id)
 
-        val preferenceBitrate = PreferenceManager
-            .getDefaultSharedPreferences(context)
-            .getString(PREF_BITRATE, DIRECT_STREAM)!!
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val preferenceBitrate = prefs.getString(PREF_BITRATE, DIRECT_STREAM)!!
 
         val bitrate = if (preferenceBitrate == DIRECT_STREAM) null else preferenceBitrate.toInt()
 
@@ -238,14 +242,27 @@ class MediaItemFactory(
         // When a file is not in this list of containers, it will always be transcoded.
         // This list are containers that I tested.
         val allowedContainers = listOf("flac", "mp3", "m4a", "aac", "ogg")
+
+        // "Streaming format" setting: transcode everything to AAC or Opus over HLS. A plain HTTP
+        // transcode has no known length, so ExoPlayer can't seek in it, and after a dropped
+        // connection it restarts the track from 0. HLS doesn't have that problem.
+        // (codec, segment container, default bitrate); Opus can only go in fMP4 segments.
+        val hls = when (prefs.getString(PREF_TRANSCODE, null)) {
+            TRANSCODE_AAC -> Triple("aac", "ts", 256_000)
+            TRANSCODE_OPUS -> Triple("opus", "mp4", 128_000)
+            else -> null
+        }
+
         val audioStream =
             jellyfinApi.universalAudioApi.getUniversalAudioStreamUrl(
                 item.id,
-                container = allowedContainers,
-                audioBitRate = bitrate,
+                // "ts" matches no music file, so with HLS the server always transcodes.
+                container = if (hls != null) listOf("ts") else allowedContainers,
+                audioBitRate = bitrate ?: hls?.third,
                 maxStreamingBitrate = bitrate,
-                transcodingContainer = "mp3",
-                audioCodec = "mp3",
+                transcodingContainer = hls?.second ?: "mp3",
+                transcodingProtocol = if (hls != null) MediaStreamProtocol.HLS else null,
+                audioCodec = hls?.first ?: "mp3",
             )
 
         val extras = Bundle()
@@ -273,6 +290,8 @@ class MediaItemFactory(
             .setMediaId(item.id.toString())
             .setMediaMetadata(metadata)
             .setUri(audioStream)
+            // The URL doesn't end in .m3u8, so tell ExoPlayer it's HLS.
+            .setMimeType(if (hls != null) MimeTypes.APPLICATION_M3U8 else null)
             .build()
     }
 
