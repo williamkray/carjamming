@@ -18,6 +18,19 @@
         <item>128000</item>
     </string-array>
 
+    <string-array name="transcode">
+        <item>Original (transcode only if needed)</item>
+        <item>Always AAC (HLS)</item>
+        <item>Always Opus (HLS)</item>
+    </string-array>
+
+    <!-- Stored values, see SharkMarmaladeConstants.TRANSCODE_* -->
+    <string-array name="transcodeValues">
+        <item>Off</item>
+        <item>AAC</item>
+        <item>Opus</item>
+    </string-array>
+
     <string-array name="albumBehaviour">
         <item>Expand</item>
         <item>Play</item>
