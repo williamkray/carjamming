@@ -21,3 +21,25 @@ docker/build.sh --shell                          # shell inside the build contai
 
 The Gradle wrapper (`gradlew`, `gradle/wrapper/`) was generated with this image and pins
 Gradle 9.9.3 by SHA-256.
+
+## Emulator
+
+```sh
+docker/emulator.sh                 # Android Automotive (API 34) emulator; window on the host display
+adb install -r automotive/build/outputs/apk/debug/automotive-debug.apk
+adb shell am force-stop com.android.car.media   # after every install, or Car Media shows "Loading content..." forever
+```
+
+- KVM is required. The host's `adb` sees the emulator as `emulator-5554`; inside it the host is
+  `10.0.2.2` (e.g. a local Jellyfin at `http://10.0.2.2:8096`).
+- `adb exec-out screencap -d <id> -p` needs a display id (`adb shell dumpsys SurfaceFlinger --display-id`).
+- The foreground user is 10: use `run-as <pkg> --user 10`.
+- The software GPU occasionally stalls the whole UI for a few seconds (ANRs in system bars too).
+
+`docker/emulator-tools/` has test helpers:
+
+- `ui.sh` — `open_app`, `sign_in`, `start_play` (source it).
+- `pos.sh` — current playback state and position.
+- `outage-test.sh [outage_s] [watch_s]` — cuts the network mid-track with airplane mode and reports
+  whether the track restarts or the player errors. Note `docker pause` on the server is *not* an
+  outage: connections stay open and resume.
