@@ -25,8 +25,11 @@ fi
 TTY_ARGS=()
 [ -t 0 ] && [ -t 1 ] && TTY_ARGS=(-it)
 
+# ANDROID_USER_HOME holds the debug signing key; it must persist, or every build gets a new
+# key and can't be installed over the previous one.
 RUN=("$ENGINE" run --rm "${TTY_ARGS[@]}" "${USER_ARGS[@]}"
   -e GRADLE_USER_HOME=/gradle-home
+  -e ANDROID_USER_HOME=/gradle-home/android
   -e HOME=/tmp
   -v "$REPO_ROOT:/src:z"
   -v "$CACHE_DIR:/gradle-home:z"
