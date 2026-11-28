@@ -12,7 +12,8 @@ docker/build.sh --shell                          # shell inside the build contai
 - Debug APK: `automotive/build/outputs/apk/debug/automotive-debug.apk`
 - Lint report: `automotive/build/reports/lint-results-debug.html`
 - The image (`sharkmarmalade-build`) is rebuilt automatically when `docker/Dockerfile` changes.
-- Gradle's download cache lives in `~/.cache/sharkmarmalade/gradle`; delete it (and
+- Gradle's cache and the debug signing key (`android/debug.keystore`) live in
+  `~/.cache/sharkmarmalade/gradle`; delete it (and
   `docker rmi sharkmarmalade-build`) to remove everything.
 - Image contents: Temurin JDK 17 (AGP 9 does not work with newer JDKs), Android cmdline-tools,
   `platforms;android-36`, `build-tools;36.0.0`. If AGP logs "Installing Android SDK ..." during a
