@@ -47,6 +47,11 @@ adb shell am force-stop com.android.car.media   # after every install, or Car Me
 
 - `ui.sh` — `open_app`, `sign_in`, `start_play` (source it).
 - `pos.sh` — current playback state and position.
+- `car-sleep-test.sh <item id> <bitrate pref> <Off|AAC|Opus>` — closest thing to a car stop/start:
+  saves a queue at 60 s, resumes it (the car-startup path), then turns the network off, freezes
+  the emulator for 2 min, and brings the network back 10 s after waking. Reports whether it
+  resumed at 60 s, and whether the track restarted or errored after the sleep. Needs the server
+  container's logs (`JELLYFIN_CONTAINER`, default `jellyfin`) to tell direct from transcoded.
 - `outage-test.sh [outage_s] [watch_s]` — cuts the network mid-track with airplane mode and reports
   whether the track restarts or the player errors. Note `docker pause` on the server is *not* an
   outage: connections stay open and resume.
