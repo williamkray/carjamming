@@ -25,11 +25,18 @@ Gradle 9.9.3 by SHA-256.
 ## Emulator
 
 ```sh
-docker/emulator.sh                 # Android Automotive (API 34) emulator; window on the host display
+docker/emulator.sh                 # Android Automotive (API 34) emulator, headless, in the background
+docker/emulator.sh --window        # same, with its window and audio on the host
+docker/emulator.sh --stop
 adb install -r automotive/build/outputs/apk/debug/automotive-debug.apk
 adb shell am force-stop com.android.car.media   # after every install, or Car Media shows "Loading content..." forever
 ```
 
+- It's throttled so the host stays usable: 3 host CPUs, 5 GB, low CPU weight, 2 guest cores and
+  3 GB guest RAM (override with `EMU_CPUS`, `EMU_MEM`, `EMU_CORES`, `EMU_RAM_MB`). After boot it
+  turns off UI animations and the Google Assistant / hotword services. Measured on a 16-core
+  laptop: ~0.5 core idle, ~0.7 core while playing, ~4 GB RAM.
+- Without a window, look at it with `adb exec-out screencap -d <id> -p > shot.png`.
 - KVM is required. The host's `adb` sees the emulator as `emulator-5554`; inside it the host is
   `10.0.2.2` (e.g. a local Jellyfin at `http://10.0.2.2:8096`).
 - `adb exec-out screencap -d <id> -p` needs a display id (`adb shell dumpsys SurfaceFlinger --display-id`).
