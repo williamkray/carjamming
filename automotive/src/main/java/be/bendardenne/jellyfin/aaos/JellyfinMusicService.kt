@@ -70,6 +70,7 @@ class JellyfinMusicService : MediaLibraryService() {
         accountManager = JellyfinAccountManager(AccountManager.get(applicationContext))
         jellyfinApi = jellyfin.createApi()
         mediaSourceFactory = DefaultMediaSourceFactory(this)
+            .setLoadErrorHandlingPolicy(NetworkTolerantLoadErrorHandlingPolicy())
 
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
