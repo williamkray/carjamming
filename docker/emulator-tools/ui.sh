@@ -8,11 +8,12 @@
 #   sign_in       sign in with ~/.cache/sharkmarmalade/jellyfin-test-user (server/username/password)
 #   start_play    tap the first album on the Latest tab until playback starts (logs the stream URL)
 
-PKG=be.bendardenne.jellyfin.aaos
+# PKG selects the installed app, e.g. PKG=org.jobmachine.carjamming for the CarJamming build.
+PKG=${PKG:-be.bendardenne.jellyfin.aaos}
 
 open_app() {
   adb shell am start -a android.car.intent.action.MEDIA_TEMPLATE \
-    --es android.car.intent.extra.MEDIA_COMPONENT "$PKG/.JellyfinMusicService" >/dev/null
+    --es android.car.intent.extra.MEDIA_COMPONENT "$PKG/be.bendardenne.jellyfin.aaos.JellyfinMusicService" >/dev/null
   sleep 3
 }
 
