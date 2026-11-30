@@ -22,6 +22,10 @@ else
   USER_ARGS=(--user "$(id -u):$(id -g)")
 fi
 
+# Release signing keys (see RELEASING.md on the release branch), mounted read-only.
+KEY_ARGS=()
+[ -d "$HOME/.keystores" ] && KEY_ARGS=(-v "$HOME/.keystores:/keystores:ro,z")
+
 TTY_ARGS=()
 [ -t 0 ] && [ -t 1 ] && TTY_ARGS=(-it)
 
@@ -33,6 +37,7 @@ RUN=("$ENGINE" run --rm "${TTY_ARGS[@]}" "${USER_ARGS[@]}"
   -e HOME=/tmp
   -v "$REPO_ROOT:/src:z"
   -v "$CACHE_DIR:/gradle-home:z"
+  "${KEY_ARGS[@]}"
   "$IMAGE")
 
 if [ "${1:-}" = "--shell" ]; then
