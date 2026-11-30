@@ -18,10 +18,15 @@ android {
         versionName = "1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Used as the account type in res/xml/authenticator.xml (see Authenticator.ACCOUNT_TYPE).
+        resValue("string", "account_type", applicationId!!)
     }
 
     buildFeatures {
+        buildConfig = true
         dataBinding = true
+        resValues = true
         viewBinding = true
     }
 
