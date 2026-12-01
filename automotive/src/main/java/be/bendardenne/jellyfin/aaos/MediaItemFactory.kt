@@ -43,6 +43,35 @@ class MediaItemFactory(
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
         const val PARENT_KEY = "PARENT_KEY"
+
+        // "Play" / "Shuffle" rows above an album's or playlist's tracks: prefix + parent id.
+        const val PLAY_ALL_PREFIX = "PLAY_ALL:"
+        const val SHUFFLE_ALL_PREFIX = "SHUFFLE_ALL:"
+
+        fun parsePlayAll(id: String): PlayAll? = when {
+            id.startsWith(PLAY_ALL_PREFIX) -> PlayAll(id.removePrefix(PLAY_ALL_PREFIX), false)
+            id.startsWith(SHUFFLE_ALL_PREFIX) -> PlayAll(id.removePrefix(SHUFFLE_ALL_PREFIX), true)
+            else -> null
+        }
+    }
+
+    /** A Play/Shuffle row: the album or playlist it plays, and whether to shuffle. */
+    data class PlayAll(val parentId: String, val shuffle: Boolean)
+
+    fun playAllRow(parentId: String, shuffle: Boolean): MediaItem {
+        val icon = if (shuffle) "shuffle_all" else "play_all"
+        val metadata = MediaMetadata.Builder()
+            .setTitle(context.getString(if (shuffle) R.string.shuffle_all else R.string.play_all))
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri("android.resource://${context.packageName}/drawable/$icon".toUri())
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId((if (shuffle) SHUFFLE_ALL_PREFIX else PLAY_ALL_PREFIX) + parentId)
+            .setMediaMetadata(metadata)
+            .build()
     }
 
     fun rootNode(): MediaItem {
@@ -201,10 +230,14 @@ class MediaItemFactory(
             extras.putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, group)
         }
 
+        val preferenceIsExpand = PreferenceManager
+            .getDefaultSharedPreferences(context)
+            .getString(PREF_ALBUM_BEHAVIOUR, PLAY) == EXPAND
+
         val metadata = MediaMetadata.Builder()
             .setTitle(item.name)
-            .setIsBrowsable(false)
-            .setIsPlayable(true)
+            .setIsBrowsable(preferenceIsExpand)
+            .setIsPlayable(!preferenceIsExpand)
             .setArtworkUri(artUri(item.id))
             .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
             .setExtras(extras)

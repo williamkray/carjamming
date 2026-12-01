@@ -3,12 +3,14 @@ package be.bendardenne.jellyfin.aaos
 import android.content.Context
 import android.util.Log
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ALBUM
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import com.google.common.cache.Cache
@@ -40,7 +42,8 @@ class JellyfinMediaTree(
         .build()
 
     suspend fun getItem(id: String): MediaItem =
-        mediaItems.getIfPresent(id)
+        parsePlayAll(id)?.let { itemFactory.playAllRow(it.parentId, it.shuffle) }
+            ?: mediaItems.getIfPresent(id)
             ?: if (id in staticIds) loadItem(id) else connectivity.retrying { loadItem(id) }
 
     // Without retries, for use inside other (retried) operations.
@@ -68,6 +71,14 @@ class JellyfinMediaTree(
     // Last successful result per list, shown if the server can't be reached.
     private val lastChildren: Cache<String, List<MediaItem>> =
         CacheBuilder.newBuilder().maximumSize(100).build()
+
+    /** What a browser shows: albums and playlists get Play and Shuffle rows above their tracks. */
+    suspend fun browseChildren(id: String): List<MediaItem> {
+        val children = getChildren(id)
+        val type = getItem(id).mediaMetadata.mediaType
+        if (type != MEDIA_TYPE_ALBUM && type != MEDIA_TYPE_PLAYLIST) return children
+        return listOf(itemFactory.playAllRow(id, false), itemFactory.playAllRow(id, true)) + children
+    }
 
     suspend fun getChildren(id: String): List<MediaItem> {
         if (id == ROOT_ID) return fetchChildren(id)
