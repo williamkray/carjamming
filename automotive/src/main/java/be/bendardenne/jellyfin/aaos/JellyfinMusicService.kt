@@ -121,6 +121,7 @@ class JellyfinMusicService : MediaLibraryService() {
     override fun onDestroy() {
         Log.i(LOG_MARKER, "onDestroy")
 
+        callback.release()
         mediaLibrarySession.release()
         mediaLibrarySession.player.removeListener(playerListener)
         mediaLibrarySession.player.release()
