@@ -48,6 +48,17 @@ class MediaItemFactory(
         const val PLAY_ALL_PREFIX = "PLAY_ALL:"
         const val SHUFFLE_ALL_PREFIX = "SHUFFLE_ALL:"
 
+        // Track rows in albums and playlists carry their list and position: the host only sends
+        // back the id on a tap, so a plain track id can't tell which list (or which copy of a
+        // track listed twice) was tapped.
+        const val IN_LIST_PREFIX = "IN:"
+
+        fun parseInList(id: String): InList? {
+            if (!id.startsWith(IN_LIST_PREFIX)) return null
+            val (parentId, index, trackId) = id.removePrefix(IN_LIST_PREFIX).split(":", limit = 3)
+            return InList(parentId, index.toInt(), trackId)
+        }
+
         fun parsePlayAll(id: String): PlayAll? = when {
             id.startsWith(PLAY_ALL_PREFIX) -> PlayAll(id.removePrefix(PLAY_ALL_PREFIX), false)
             id.startsWith(SHUFFLE_ALL_PREFIX) -> PlayAll(id.removePrefix(SHUFFLE_ALL_PREFIX), true)
@@ -57,6 +68,11 @@ class MediaItemFactory(
 
     /** A Play/Shuffle row: the album or playlist it plays, and whether to shuffle. */
     data class PlayAll(val parentId: String, val shuffle: Boolean)
+
+    /** A track row in an album or playlist: which list, and which position in it. */
+    data class InList(val parentId: String, val index: Int, val trackId: String) {
+        val mediaId get() = "$IN_LIST_PREFIX$parentId:$index:$trackId"
+    }
 
     fun playAllRow(parentId: String, shuffle: Boolean): MediaItem {
         val icon = if (shuffle) "shuffle_all" else "play_all"

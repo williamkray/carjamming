@@ -10,7 +10,9 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parseInList
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.InList
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import com.google.common.cache.Cache
@@ -41,10 +43,12 @@ class JellyfinMediaTree(
         .maximumSize(1000)
         .build()
 
-    suspend fun getItem(id: String): MediaItem =
-        parsePlayAll(id)?.let { itemFactory.playAllRow(it.parentId, it.shuffle) }
-            ?: mediaItems.getIfPresent(id)
+    suspend fun getItem(id: String): MediaItem {
+        parsePlayAll(id)?.let { return itemFactory.playAllRow(it.parentId, it.shuffle) }
+        parseInList(id)?.let { return getItem(it.trackId).buildUpon().setMediaId(id).build() }
+        return mediaItems.getIfPresent(id)
             ?: if (id in staticIds) loadItem(id) else connectivity.retrying { loadItem(id) }
+    }
 
     // Without retries, for use inside other (retried) operations.
     private suspend fun loadItem(id: String): MediaItem {
@@ -77,7 +81,10 @@ class JellyfinMediaTree(
         val children = getChildren(id)
         val type = getItem(id).mediaMetadata.mediaType
         if (type != MEDIA_TYPE_ALBUM && type != MEDIA_TYPE_PLAYLIST) return children
-        return listOf(itemFactory.playAllRow(id, false), itemFactory.playAllRow(id, true)) + children
+        val tracks = children.mapIndexed { index, track ->
+            track.buildUpon().setMediaId(InList(id, index, track.mediaId).mediaId).build()
+        }
+        return listOf(itemFactory.playAllRow(id, false), itemFactory.playAllRow(id, true)) + tracks
     }
 
     suspend fun getChildren(id: String): List<MediaItem> {
