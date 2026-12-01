@@ -33,7 +33,7 @@ class SettingsFragmentViewModel
     fun username(): String? = accountManager.username
 
     fun versionString(): CharSequence =
-        "SharkMarmalade: ${jellyfin.clientInfo?.version}, Jellyfin API: ${Jellyfin.apiVersion}"
+        "${jellyfin.clientInfo?.name}: ${jellyfin.clientInfo?.version}, Jellyfin API: ${Jellyfin.apiVersion}"
 
     fun sendLogs() {
         viewModelScope.launch {
