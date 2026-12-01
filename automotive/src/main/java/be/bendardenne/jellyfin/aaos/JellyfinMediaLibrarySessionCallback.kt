@@ -439,10 +439,11 @@ class JellyfinMediaLibrarySessionCallback(
                 ?.awaitAll() ?: listOf()
 
             Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
-            ShuffleStore.restoreWhenLoaded(
-                service, mediaSession.player as ExoPlayer, mediaItemsToRestore.size
-            ) {
-                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+            val player = mediaSession.player
+            if (isForPlayback && player is ExoPlayer && mediaItemsToRestore.isNotEmpty()) {
+                ShuffleStore.restoreWhenLoaded(service, player, mediaItemsToRestore.size) {
+                    mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(player))
+                }
             }
 
             MediaSession.MediaItemsWithStartPosition(
