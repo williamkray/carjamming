@@ -20,6 +20,7 @@ open_app() {
 sign_in() {
   # shellcheck disable=SC1090
   . "${XDG_CACHE_HOME:-$HOME/.cache}/sharkmarmalade/jellyfin-test-user"
+  server=${SERVER:-$server}   # e.g. SERVER=http://10.0.2.2:8097 to go through a fault-injection proxy
   open_app; sleep 2
   adb shell input tap 510 376; sleep 1; adb shell input text "$server"; adb shell input keyevent 4; sleep 1
   adb shell input tap 510 482; sleep 4
