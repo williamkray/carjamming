@@ -26,9 +26,9 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
@@ -37,14 +37,17 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.FutureCallback
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import kotlin.collections.listOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.serializer.toUUID
-import kotlin.collections.listOf
 
 
 @OptIn(UnstableApi::class)
@@ -168,7 +171,7 @@ class JellyfinMediaLibrarySessionCallback(
 
         ensureTree(params)
 
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetLibraryRoot") {
             LibraryResult.ofItem(
                 tree.getItem(ROOT_ID),
                 params
@@ -198,7 +201,7 @@ class JellyfinMediaLibrarySessionCallback(
             )
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetChildren $parentId") {
             LibraryResult.ofItemList(tree.getChildren(parentId), params)
         }
     }
@@ -231,7 +234,7 @@ class JellyfinMediaLibrarySessionCallback(
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
         Log.i(LOG_MARKER, "onGetItem $mediaId")
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetItem") {
             LibraryResult.ofItem(
                 tree.getItem(mediaId),
                 null
@@ -245,7 +248,7 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
         Log.i(LOG_MARKER, "onAddMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture { resolveMediaItems(mediaItems) }
+        return reported("onAddMediaItems") { resolveMediaItems(mediaItems) }
     }
 
     override fun onSetMediaItems(
@@ -256,7 +259,7 @@ class JellyfinMediaLibrarySessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSetMediaItems") {
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
@@ -267,7 +270,7 @@ class JellyfinMediaLibrarySessionCallback(
                     startPositionMs
                 )
                 savePlaylist(resolvedItems)
-                return@launchFuture mediaItemsWithStartPosition
+                return@reported mediaItemsWithStartPosition
             }
 
             val resolvedItems = resolveMediaItems(mediaItems)
@@ -338,7 +341,7 @@ class JellyfinMediaLibrarySessionCallback(
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<Void>> {
         ensureTree(params)
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSearch") {
             val results = tree.search(query).size
             session.notifySearchResultChanged(browser, query, results, params)
             LibraryResult.ofVoid(params)
@@ -354,7 +357,7 @@ class JellyfinMediaLibrarySessionCallback(
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         ensureTree(params)
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetSearchResult") {
             val results = tree.search(query)
             LibraryResult.ofItemList(results, params)
         }
@@ -366,7 +369,7 @@ class JellyfinMediaLibrarySessionCallback(
         isForPlayback: Boolean
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         ensureTree(null)
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onPlaybackResumption") {
             val prefs = PreferenceManager.getDefaultSharedPreferences(service)
 
             val mediaItemsToRestore = prefs
@@ -437,7 +440,7 @@ class JellyfinMediaLibrarySessionCallback(
             session.player.replaceMediaItem(session.player.currentMediaItemIndex, mediaItem)
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSetRating") {
             applyRating(mediaId, rating)
             SessionResult(SessionResult.RESULT_SUCCESS)
         }
@@ -454,4 +457,16 @@ class JellyfinMediaLibrarySessionCallback(
             jellyfinApi.userLibraryApi.unmarkFavoriteItem(id)
         }
     }
+
+    /** Like launchFuture, but logs and reports failures (the host only shows "Something went wrong"). */
+    private fun <T> reported(what: String, block: suspend CoroutineScope.() -> T): ListenableFuture<T> =
+        SuspendToFutureAdapter.launchFuture(block = block).also { future ->
+            Futures.addCallback(future, object : FutureCallback<T> {
+                override fun onSuccess(result: T) {}
+                override fun onFailure(t: Throwable) {
+                    Log.e(LOG_MARKER, "$what failed", t)
+                    Telemetry.error("$what failed", t)
+                }
+            }, MoreExecutors.directExecutor())
+        }
 }

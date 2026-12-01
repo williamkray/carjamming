@@ -11,7 +11,9 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.OkHttpClient
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
@@ -49,6 +51,11 @@ class JellyfinMusicService : MediaLibraryService() {
 
 
     private val playerListener = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(LOG_MARKER, "Playback error ${error.errorCodeName}", error)
+            Telemetry.error("Playback error ${error.errorCodeName}", error)
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 // Persist the current index of the queue in the preferences.
@@ -149,7 +156,9 @@ class JellyfinMusicService : MediaLibraryService() {
     fun onLogin() {
         val headers = jellyfinApi.auth(accountManager)
 
-        val authedFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val client = Telemetry.instrument(OkHttpClient.Builder()).build()
+        val authedFactory = OkHttpDataSource.Factory(client).setDefaultRequestProperties(headers)
+        Telemetry.setServer(accountManager.server)
         mediaSourceFactory.setDataSourceFactory(authedFactory)
 
         // Trigger a refresh upon login.

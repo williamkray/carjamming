@@ -1,6 +1,11 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
+// Datadog RUM for CarJamming: datadog.properties (gitignored). Empty values disable telemetry.
+val datadogProps = Properties().apply {
+    rootProject.file("datadog.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 // Release signing for CarJamming: keystore.properties (gitignored, see RELEASING.md).
 val keystoreProps = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -27,6 +32,13 @@ android {
 
         // Used as the account type in res/xml/authenticator.xml (see Authenticator.ACCOUNT_TYPE).
         resValue("string", "account_type", applicationId!!)
+
+        for ((field, key) in listOf(
+            "DD_CLIENT_TOKEN" to "clientToken", "DD_APPLICATION_ID" to "applicationId",
+            "DD_REMOTE_CONFIG_ID" to "remoteConfigurationId", "DD_SITE" to "site",
+        )) {
+            buildConfigField("String", field, "\"${datadogProps.getProperty(key, "")}\"")
+        }
     }
 
     buildFeatures {
@@ -80,6 +92,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
     implementation("androidx.media3:media3-exoplayer:1.9.2")
     implementation("androidx.media3:media3-session:1.9.2")
+    implementation("androidx.media3:media3-datasource-okhttp:1.9.2")
+    implementation("com.datadoghq:dd-sdk-android-rum:3.16.0")
+    implementation("com.datadoghq:dd-sdk-android-okhttp:3.16.0")
     implementation("androidx.media3:media3-ui:1.9.2")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("org.jellyfin.sdk:jellyfin-core:1.8.6")
