@@ -462,7 +462,11 @@ class JellyfinMediaLibrarySessionCallback(
     private fun <T> reported(what: String, block: suspend CoroutineScope.() -> T): ListenableFuture<T> =
         SuspendToFutureAdapter.launchFuture(block = block).also { future ->
             Futures.addCallback(future, object : FutureCallback<T> {
-                override fun onSuccess(result: T) {}
+                override fun onSuccess(result: T) {
+                    if (result is LibraryResult<*> && result.resultCode != LibraryResult.RESULT_SUCCESS) {
+                        Telemetry.error("$what returned ${result.resultCode}: ${result.sessionError?.message}", null)
+                    }
+                }
                 override fun onFailure(t: Throwable) {
                     Log.e(LOG_MARKER, "$what failed", t)
                     Telemetry.error("$what failed", t)
