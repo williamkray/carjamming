@@ -43,16 +43,18 @@ class MediaItemFactory(
         const val PLAY_ALL_PREFIX = "PLAY_ALL:"
         const val SHUFFLE_ALL_PREFIX = "SHUFFLE_ALL:"
 
-        /** For a Play/Shuffle row id: the album or playlist id, and whether to shuffle. */
-        fun parsePlayAll(id: String): Pair<String, Boolean>? = when {
-            id.startsWith(PLAY_ALL_PREFIX) -> id.removePrefix(PLAY_ALL_PREFIX) to false
-            id.startsWith(SHUFFLE_ALL_PREFIX) -> id.removePrefix(SHUFFLE_ALL_PREFIX) to true
+        fun parsePlayAll(id: String): PlayAll? = when {
+            id.startsWith(PLAY_ALL_PREFIX) -> PlayAll(id.removePrefix(PLAY_ALL_PREFIX), false)
+            id.startsWith(SHUFFLE_ALL_PREFIX) -> PlayAll(id.removePrefix(SHUFFLE_ALL_PREFIX), true)
             else -> null
         }
     }
 
+    /** A Play/Shuffle row: the album or playlist it plays, and whether to shuffle. */
+    data class PlayAll(val parentId: String, val shuffle: Boolean)
+
     fun playAllRow(parentId: String, shuffle: Boolean): MediaItem {
-        val icon = if (shuffle) "media3_icon_shuffle_on" else "media3_icon_play"
+        val icon = if (shuffle) "shuffle_all" else "play_all"
         val metadata = MediaMetadata.Builder()
             .setTitle(context.getString(if (shuffle) R.string.shuffle_all else R.string.play_all))
             .setIsBrowsable(false)

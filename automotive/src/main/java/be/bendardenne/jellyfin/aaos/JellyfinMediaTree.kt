@@ -36,7 +36,7 @@ class JellyfinMediaTree(
         .build()
 
     suspend fun getItem(id: String): MediaItem {
-        parsePlayAll(id)?.let { (parentId, shuffle) -> return itemFactory.playAllRow(parentId, shuffle) }
+        parsePlayAll(id)?.let { return itemFactory.playAllRow(it.parentId, it.shuffle) }
         if (mediaItems.getIfPresent(id) == null) {
             // Cache miss
             val newItem = when (id) {

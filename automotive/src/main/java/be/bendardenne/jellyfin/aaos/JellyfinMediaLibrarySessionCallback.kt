@@ -28,12 +28,12 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
@@ -261,13 +261,16 @@ class JellyfinMediaLibrarySessionCallback(
         return SuspendToFutureAdapter.launchFuture {
             val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
             if (playAll != null) {
-                val shuffle = playAll.second
                 val tracks = resolveMediaItems(mediaItems)
                 // Only once the tracks loaded, so a failed load doesn't leave shuffle changed.
-                mediaSession.player.shuffleModeEnabled = shuffle
-                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
-                savePlaylist(tracks)
-                val start = if (shuffle && tracks.isNotEmpty()) tracks.indices.random() else 0
+                if (tracks.isNotEmpty()) {
+                    mediaSession.player.shuffleModeEnabled = playAll.shuffle
+                    mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+                    savePlaylist(tracks)
+                }
+                // When shuffling, INDEX_UNSET starts at the first track of the shuffled order, so
+                // every track plays (a specific start index would skip those shuffled before it).
+                val start = if (playAll.shuffle) C.INDEX_UNSET else 0
                 return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
             }
 
@@ -327,8 +330,8 @@ class JellyfinMediaLibrarySessionCallback(
 
         mediaItems.forEach {
             // A Play/Shuffle row stands for all tracks of its album or playlist.
-            parsePlayAll(it.mediaId)?.let { (parentId, _) ->
-                resolveMediaItems(tree.getChildren(parentId)).forEach(playlist::add)
+            parsePlayAll(it.mediaId)?.let { playAll ->
+                resolveMediaItems(tree.getChildren(playAll.parentId)).forEach(playlist::add)
                 return@forEach
             }
             // We need to call getItem to resolve the full item: the provided MediaItem only has an ID.
