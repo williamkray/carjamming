@@ -33,6 +33,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parseInList
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
@@ -274,6 +275,17 @@ class JellyfinMediaLibrarySessionCallback(
                 return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
             }
 
+            // A track tapped in an album or playlist: queue that list from that position.
+            val inList = mediaItems.singleOrNull()?.let { parseInList(it.mediaId) }
+            if (inList != null) {
+                val tracks = resolveMediaItems(tree.getChildren(inList.parentId))
+                // If the list changed since it was shown, find the track instead.
+                val start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
+                    ?: tracks.indexOfFirst { it.mediaId == inList.trackId }.coerceAtLeast(0)
+                savePlaylist(tracks)
+                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
+            }
+
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
@@ -332,6 +344,10 @@ class JellyfinMediaLibrarySessionCallback(
             // A Play/Shuffle row stands for all tracks of its album or playlist.
             parsePlayAll(it.mediaId)?.let { playAll ->
                 resolveMediaItems(tree.getChildren(playAll.parentId)).forEach(playlist::add)
+                return@forEach
+            }
+            parseInList(it.mediaId)?.let { inList ->
+                playlist.add(tree.getItem(inList.trackId))
                 return@forEach
             }
             // We need to call getItem to resolve the full item: the provided MediaItem only has an ID.
