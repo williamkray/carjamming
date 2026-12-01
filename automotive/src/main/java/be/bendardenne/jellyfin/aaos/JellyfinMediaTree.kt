@@ -1,6 +1,7 @@
 package be.bendardenne.jellyfin.aaos
 
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
@@ -9,6 +10,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import org.jellyfin.sdk.api.client.ApiClient
@@ -26,14 +28,23 @@ class JellyfinMediaTree(
     private val context: Context,
     private val api: ApiClient,
     private val itemFactory: MediaItemFactory,
+    private val connectivity: Connectivity,
     private val maxItemsPerPage: Int = 120
 ) {
+    // Synthetic nodes built locally, no server request needed.
+    private val staticIds = setOf(ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS)
+
 
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
         .maximumSize(1000)
         .build()
 
-    suspend fun getItem(id: String): MediaItem {
+    suspend fun getItem(id: String): MediaItem =
+        mediaItems.getIfPresent(id)
+            ?: if (id in staticIds) loadItem(id) else connectivity.retrying { loadItem(id) }
+
+    // Without retries, for use inside other (retried) operations.
+    private suspend fun loadItem(id: String): MediaItem {
         if (mediaItems.getIfPresent(id) == null) {
             // Cache miss
             val newItem = when (id) {
@@ -54,7 +65,24 @@ class JellyfinMediaTree(
         return mediaItems.getIfPresent(id)!!
     }
 
+    // Last successful result per list, shown if the server can't be reached.
+    private val lastChildren: Cache<String, List<MediaItem>> =
+        CacheBuilder.newBuilder().maximumSize(100).build()
+
     suspend fun getChildren(id: String): List<MediaItem> {
+        if (id == ROOT_ID) return fetchChildren(id)
+        // Offline: show what we have now, browsers get refreshed when the network is back.
+        if (!connectivity.isOnline()) lastChildren.getIfPresent(id)?.let { return it }
+        return try {
+            connectivity.retrying { fetchChildren(id) }.also { lastChildren.put(id, it) }
+        } catch (e: Exception) {
+            if (!Connectivity.isConnectivityError(e)) throw e
+            lastChildren.getIfPresent(id)?.also { Log.w(LOG_MARKER, "Server unreachable, showing the last $id") }
+                ?: throw e
+        }
+    }
+
+    private suspend fun fetchChildren(id: String): List<MediaItem> {
         return when (id) {
             ROOT_ID -> listOf(
                 getItem(LATEST_ALBUMS),
@@ -116,7 +144,7 @@ class JellyfinMediaTree(
     }
 
     private suspend fun getItemChildren(id: String): List<MediaItem> {
-        if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_ARTIST) {
+        if (loadItem(id).mediaMetadata.mediaType == MEDIA_TYPE_ARTIST) {
             return getArtistAlbums(id)
         }
 
@@ -127,7 +155,7 @@ class JellyfinMediaTree(
         );
 
         // For playlists, we should respect the default order (user's track order)
-        if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_PLAYLIST) {
+        if (loadItem(id).mediaMetadata.mediaType == MEDIA_TYPE_PLAYLIST) {
             sortBy = listOf(ItemSortBy.DEFAULT)
         }
 
@@ -256,5 +284,6 @@ class JellyfinMediaTree(
      */
     fun evictCache() {
         mediaItems.invalidateAll()
+        lastChildren.invalidateAll()
     }
 }

@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
@@ -91,9 +93,27 @@ class JellyfinMediaLibrarySessionCallback(
             }
         }
 
+    // When the network comes back after being lost, have browsers reload what they show, so an
+    // error screen clears by itself.
+    private var released = false
+    private val connectivity = Connectivity(service) {
+        Handler(Looper.getMainLooper()).post {
+            if (released) return@post
+            Log.i(LOG_MARKER, "Network back, refreshing browsers")
+            subscriptions.forEach { (session, ids) ->
+                ids.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+            }
+        }
+    }
+
     init {
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(service)
         sharedPreferences.registerOnSharedPreferenceChangeListener(prefListener)
+    }
+
+    fun release() {
+        released = true
+        connectivity.release()
     }
 
     /**
@@ -159,7 +179,7 @@ class JellyfinMediaLibrarySessionCallback(
             Log.d(LOG_MARKER, "Art size hint from system: $artSize")
 
             val itemFactory = MediaItemFactory(service, jellyfinApi, artSize)
-            tree = JellyfinMediaTree(service, jellyfinApi, itemFactory)
+            tree = JellyfinMediaTree(service, jellyfinApi, itemFactory, connectivity)
         }
     }
 
