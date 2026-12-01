@@ -40,8 +40,10 @@ object ShuffleStore {
 
         player.addListener(object : Player.Listener {
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (timeline.windowCount != size) return
+                if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+                // One shot: the next queue change is the resumed queue (or something replaced it).
                 player.removeListener(this)
+                if (timeline.windowCount != size) return
                 if (valid) player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
                 player.shuffleModeEnabled = enabled
                 onRestored()
