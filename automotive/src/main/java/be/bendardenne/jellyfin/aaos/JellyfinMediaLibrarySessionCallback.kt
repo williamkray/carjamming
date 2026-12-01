@@ -14,6 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT
@@ -376,6 +377,11 @@ class JellyfinMediaLibrarySessionCallback(
                 ?.awaitAll() ?: listOf()
 
             Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
+            ShuffleStore.restoreWhenLoaded(
+                service, mediaSession.player as ExoPlayer, mediaItemsToRestore.size
+            ) {
+                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+            }
 
             MediaSession.MediaItemsWithStartPosition(
                 mediaItemsToRestore,
