@@ -35,7 +35,7 @@ class JellyfinHiltModule {
     // The SDK reads response bodies on the calling thread, which for us is usually the main
     // thread: a body that hasn't fully arrived yet throws NetworkOnMainThreadException. Read it
     // here instead, on OkHttp's background thread, so the SDK only ever reads from memory.
-    private fun bufferedClient() = OkHttpClient.Builder()
+    private fun bufferedClient() = Telemetry.instrument(OkHttpClient.Builder())
         .addInterceptor { chain ->
             val response = chain.proceed(chain.request())
             val body = response.body

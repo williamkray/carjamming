@@ -1,0 +1,53 @@
+package be.bendardenne.jellyfin.aaos
+
+import android.app.Application
+import com.datadog.android.Datadog
+import com.datadog.android.DatadogSite
+import com.datadog.android.core.configuration.Configuration
+import com.datadog.android.okhttp.DatadogInterceptor
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.rum.GlobalRumMonitor
+import com.datadog.android.rum.Rum
+import com.datadog.android.rum.RumConfiguration
+import com.datadog.android.rum.RumErrorSource
+import okhttp3.OkHttpClient
+
+/**
+ * Datadog RUM for CarJamming builds. Credentials come from datadog.properties at build time;
+ * without them every function here does nothing.
+ */
+object Telemetry {
+    private val enabled = BuildConfig.DD_CLIENT_TOKEN.isNotEmpty()
+
+    fun init(app: Application) {
+        if (!enabled) return
+        val config = Configuration.Builder(BuildConfig.DD_CLIENT_TOKEN, "car", service = "carjamming")
+            .useSite(DatadogSite.valueOf(BuildConfig.DD_SITE))
+            .apply {
+                if (BuildConfig.DD_REMOTE_CONFIG_ID.isNotEmpty()) {
+                    setRemoteConfigurationId(BuildConfig.DD_REMOTE_CONFIG_ID)
+                }
+            }
+            .build()
+        Datadog.initialize(app, config, TrackingConsent.GRANTED)
+        Rum.enable(
+            RumConfiguration.Builder(BuildConfig.DD_APPLICATION_ID)
+                // Almost everything happens in the media service, with no activity on screen.
+                .trackBackgroundEvents(true)
+                .trackNonFatalAnrs(true)
+                .build()
+        )
+    }
+
+    /** Records every request made through this client as a RUM resource. */
+    fun instrument(builder: OkHttpClient.Builder): OkHttpClient.Builder =
+        if (enabled) builder.addInterceptor(DatadogInterceptor.Builder(emptyList()).build()) else builder
+
+    fun error(message: String, throwable: Throwable?, attributes: Map<String, Any?> = emptyMap()) {
+        if (enabled) GlobalRumMonitor.get().addError(message, RumErrorSource.SOURCE, throwable, attributes)
+    }
+
+    fun setServer(url: String?) {
+        if (enabled) GlobalRumMonitor.get().addAttribute("jellyfin.server", url)
+    }
+}
