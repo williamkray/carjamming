@@ -50,8 +50,9 @@ class MediaItemFactory(
 
         fun parseInList(id: String): InList? {
             if (!id.startsWith(IN_LIST_PREFIX)) return null
-            val (parentId, index, trackId) = id.removePrefix(IN_LIST_PREFIX).split(":", limit = 3)
-            return InList(parentId, index.toInt(), trackId)
+            val parts = id.removePrefix(IN_LIST_PREFIX).split(":", limit = 3)
+            val index = parts.getOrNull(1)?.toIntOrNull() ?: return null
+            return if (parts.size == 3) InList(parts[0], index, parts[2]) else null
         }
 
         fun parsePlayAll(id: String): PlayAll? = when {

@@ -278,10 +278,15 @@ class JellyfinMediaLibrarySessionCallback(
             // A track tapped in an album or playlist: queue that list from that position.
             val inList = mediaItems.singleOrNull()?.let { parseInList(it.mediaId) }
             if (inList != null) {
-                val tracks = resolveMediaItems(tree.getChildren(inList.parentId))
-                // If the list changed since it was shown, find the track instead.
-                val start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
-                    ?: tracks.indexOfFirst { it.mediaId == inList.trackId }.coerceAtLeast(0)
+                var tracks = resolveMediaItems(tree.getChildren(inList.parentId))
+                // If the list changed since it was shown, find the track instead...
+                var start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
+                    ?: tracks.indexOfFirst { it.mediaId == inList.trackId }
+                // ...or, if it's no longer in the list, play just that track.
+                if (start < 0) {
+                    tracks = listOf(tree.getItem(inList.trackId))
+                    start = 0
+                }
                 savePlaylist(tracks)
                 return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
             }
@@ -482,7 +487,7 @@ class JellyfinMediaLibrarySessionCallback(
     }
 
     private suspend fun applyRating(currentMediaItem: String, newRating: Rating) {
-        val id = currentMediaItem.toUUID()
+        val id = (parseInList(currentMediaItem)?.trackId ?: currentMediaItem).toUUID()
 
         if (newRating == HeartRating(true)) {
             Log.i(LOG_MARKER, "Marking as favorite")
