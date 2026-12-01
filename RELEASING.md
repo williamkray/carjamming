@@ -19,6 +19,12 @@ Bump `versionCode` in `automotive/build.gradle.kts` for every upload (Play rejec
 - Back up both. Play App Signing holds the real app-signing key; a lost upload key can be reset
   through Play support, but the applicationId can never change after the first upload.
 
+## Telemetry
+
+Datadog RUM credentials go in `datadog.properties` at the repo root (gitignored):
+`clientToken`, `applicationId`, `remoteConfigurationId`, `site` (e.g. `US1`). Without it the build has
+telemetry disabled.
+
 ## Play Console
 
 1. Create the app, enable the Android Automotive OS form factor (Advanced settings).
