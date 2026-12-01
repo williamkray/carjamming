@@ -2,12 +2,14 @@ package be.bendardenne.jellyfin.aaos
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ALBUM
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
@@ -34,6 +36,7 @@ class JellyfinMediaTree(
         .build()
 
     suspend fun getItem(id: String): MediaItem {
+        parsePlayAll(id)?.let { (parentId, shuffle) -> return itemFactory.playAllRow(parentId, shuffle) }
         if (mediaItems.getIfPresent(id) == null) {
             // Cache miss
             val newItem = when (id) {
@@ -52,6 +55,14 @@ class JellyfinMediaTree(
         }
 
         return mediaItems.getIfPresent(id)!!
+    }
+
+    /** What a browser shows: albums and playlists get Play and Shuffle rows above their tracks. */
+    suspend fun browseChildren(id: String): List<MediaItem> {
+        val children = getChildren(id)
+        val type = getItem(id).mediaMetadata.mediaType
+        if (type != MEDIA_TYPE_ALBUM && type != MEDIA_TYPE_PLAYLIST) return children
+        return listOf(itemFactory.playAllRow(id, false), itemFactory.playAllRow(id, true)) + children
     }
 
     suspend fun getChildren(id: String): List<MediaItem> {

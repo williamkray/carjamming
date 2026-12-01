@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
+import androidx.media3.common.C
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -27,6 +28,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
@@ -199,7 +201,7 @@ class JellyfinMediaLibrarySessionCallback(
         }
 
         return SuspendToFutureAdapter.launchFuture {
-            LibraryResult.ofItemList(tree.getChildren(parentId), params)
+            LibraryResult.ofItemList(tree.browseChildren(parentId), params)
         }
     }
 
@@ -257,6 +259,18 @@ class JellyfinMediaLibrarySessionCallback(
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
         return SuspendToFutureAdapter.launchFuture {
+            val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
+            if (playAll != null) {
+                val shuffle = playAll.second
+                val tracks = resolveMediaItems(mediaItems)
+                // Only once the tracks loaded, so a failed load doesn't leave shuffle changed.
+                mediaSession.player.shuffleModeEnabled = shuffle
+                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+                savePlaylist(tracks)
+                val start = if (shuffle && tracks.isNotEmpty()) tracks.indices.random() else 0
+                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
+            }
+
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
@@ -312,6 +326,11 @@ class JellyfinMediaLibrarySessionCallback(
         val playlist = mutableListOf<MediaItem>()
 
         mediaItems.forEach {
+            // A Play/Shuffle row stands for all tracks of its album or playlist.
+            parsePlayAll(it.mediaId)?.let { (parentId, _) ->
+                resolveMediaItems(tree.getChildren(parentId)).forEach(playlist::add)
+                return@forEach
+            }
             // We need to call getItem to resolve the full item: the provided MediaItem only has an ID.
             val item = tree.getItem(it.mediaId)
             // If the item is an album or playlist, get its children and add them to the playlist.
