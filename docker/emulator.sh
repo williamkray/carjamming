@@ -57,8 +57,11 @@ else
   USER_ARGS=(--user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)")
 fi
 
-EMU_ARGS=(-avd "$AVD_NAME" -gpu swiftshader_indirect -no-boot-anim -no-metrics
+# -no-snapshot-save: a stop that interrupts saving a snapshot leaves locks that block every later boot.
+EMU_ARGS=(-avd "$AVD_NAME" -gpu swiftshader_indirect -no-boot-anim -no-metrics -no-snapshot-save
   -cores "$EMU_CORES" -memory "$EMU_RAM_MB")
+# Clear locks left behind by an emulator that was killed.
+find "$STATE_DIR/avd/$AVD_NAME.avd" -maxdepth 3 -name '*.lock' -exec rm -rf {} + 2>/dev/null || true
 [ "$WIPE" = 1 ] && EMU_ARGS+=(-wipe-data)
 
 DISPLAY_ARGS=()
