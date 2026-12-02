@@ -14,6 +14,7 @@ import okio.buffer
 import okio.sink
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -45,56 +46,64 @@ class AlbumArtContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val context = this.context ?: return null
-        val remoteUri = uriMap[uri] ?: throw FileNotFoundException(uri.path)
-        val file = File(context.cacheDir, uri.path)
+        val file = File(context.cacheDir, uri.path ?: throw FileNotFoundException())
 
+        // Already cached: serve it, even if this process hasn't built the item yet (the host may
+        // ask for the now-playing art right after the app restarted).
         if (file.exists()) {
-            Log.d(LOG_MARKER, "Returning existing file for $remoteUri: $file")
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
+        val remoteUri = uriMap[uri] ?: throw FileNotFoundException(uri.path)
 
         // Several threads may request the same image (typical when listing an album).
-        // To avoid firing multiple downloads, the first thread makes the request, others will wait.
-        synchronized(inProgress) {
-            if (inProgress.contains(remoteUri)) {
-                Log.d(LOG_MARKER, "Waiting for image download in separate thread... $remoteUri")
-                inProgress.get(remoteUri)?.await(15, TimeUnit.SECONDS)
-                Log.d(LOG_MARKER, "... Available!")
-                return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            }
-
-            // Any other thread will now see a countdownlatch and block.
-            // This thread will continue and download.
-            inProgress.put(remoteUri, CountDownLatch(1))
+        // The first one downloads it; the others wait for it, without holding the lock.
+        val (latch, downloader) = synchronized(inProgress) {
+            val existing = inProgress[remoteUri]
+            if (existing != null) existing to false
+            else CountDownLatch(1).also { inProgress[remoteUri] = it } to true
         }
 
-        val tmpFile = File.createTempFile("sharkmarmalade-albumart", ".png", context.cacheDir)
-        val request: Request = Request.Builder()
-            .url(remoteUri.toString())
-            .build()
-
-        Log.d(LOG_MARKER, "Downloading $remoteUri ...")
-        client.newCall(request).execute().use {
-            if (it.body != null && it.code == 200) {
-                Log.d(LOG_MARKER, "Downloaded $remoteUri")
-                val source = it.body!!.source()
-                source.request(Long.MAX_VALUE)
-
-                val sink = tmpFile.sink().buffer()
-                sink.writeAll(source)
-                sink.flush()
-                sink.close()
-
-                tmpFile.renameTo(file)
-            } else {
-                Log.w(LOG_MARKER, "Failed to download $remoteUri: \n ${it.code} - ${it.body}")
+        if (downloader) {
+            try {
+                download(remoteUri, file, context.cacheDir)
+            } finally {
+                // Always release waiters, or a failed download blocks this image until restart.
+                synchronized(inProgress) { inProgress.remove(remoteUri) }
+                latch.countDown()
             }
-
-            inProgress.get(remoteUri)?.countDown()
-            inProgress.remove(remoteUri)
+        } else {
+            Log.d(LOG_MARKER, "Waiting for image download in separate thread... $remoteUri")
+            latch.await(15, TimeUnit.SECONDS)
         }
 
+        if (!file.exists()) throw FileNotFoundException(uri.path)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    /** Downloads [remoteUri] into [file], retrying once if the connection fails. */
+    private fun download(remoteUri: Uri, file: File, dir: File) {
+        val request = Request.Builder().url(remoteUri.toString()).build()
+        for (attempt in 1..2) {
+            val tmpFile = File.createTempFile("sharkmarmalade-albumart", ".png", dir)
+            try {
+                Log.d(LOG_MARKER, "Downloading $remoteUri ...")
+                client.newCall(request).execute().use {
+                    if (it.code != 200) {
+                        Log.w(LOG_MARKER, "Failed to download $remoteUri: ${it.code}")
+                        return
+                    }
+                    tmpFile.sink().buffer().use { sink -> sink.writeAll(it.body.source()) }
+                }
+                tmpFile.renameTo(file)
+                Log.d(LOG_MARKER, "Downloaded $remoteUri")
+                return
+            } catch (e: IOException) {
+                Log.w(LOG_MARKER, "Download of $remoteUri failed (attempt $attempt): ${e.message}")
+                if (attempt == 1) Thread.sleep(1000)
+            } finally {
+                tmpFile.delete()
+            }
+        }
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
