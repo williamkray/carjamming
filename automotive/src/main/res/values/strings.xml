@@ -25,6 +25,8 @@
     <string name="about">About</string>
     <string name="library">Library</string>
     <string name="app_version">App version</string>
+    <string name="credits">Credits</string>
+    <string name="credits_summary">Based on Shark Marmalade by Benoît Dardenne. Free software (GPL-2.0); source at github.com/williamkray/sharkmarmalade. Not affiliated with the Jellyfin project.</string>
     <string name="album_behaviour">Album behaviour</string>
     <string name="upload_logs">Upload logs to Jellyfin server</string>
     <string name="log_uploaded">Logfile uploaded to server</string>
