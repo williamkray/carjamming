@@ -24,6 +24,7 @@ BUILD_IMAGE="sharkmarmalade-build:latest"
 IMAGE="sharkmarmalade-emulator:latest"
 NAME="sharkmarmalade-emulator"
 AVD_NAME="${AVD_NAME:-aaos34}"
+AVD_DEVICE="${AVD_DEVICE:-automotive_1024p_landscape}"   # e.g. AVD_NAME=aaos34p AVD_DEVICE=automotive_portrait
 STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/sharkmarmalade/android-user"
 EMU_CPUS="${EMU_CPUS:-3}"
 EMU_MEM="${EMU_MEM:-5g}"
@@ -89,7 +90,7 @@ fi
   "$IMAGE" bash -ec '
     if [ ! -d "/android-user/avd/'"$AVD_NAME"'.avd" ]; then
       echo "Creating AVD '"$AVD_NAME"'..."
-      echo no | avdmanager -s create avd -n "'"$AVD_NAME"'" -k "$SYSTEM_IMAGE" -d automotive_1024p_landscape
+      echo no | avdmanager -s create avd -n "'"$AVD_NAME"'" -k "$SYSTEM_IMAGE" -d '"$AVD_DEVICE"'
       printf "hw.keyboard=yes\n" >> "/android-user/avd/'"$AVD_NAME"'.avd/config.ini"
     fi
     exec emulator '"${EMU_ARGS[*]}"'
