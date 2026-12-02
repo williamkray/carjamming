@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
  */
 class AlbumArtContentProvider : ContentProvider() {
 
-    private val client = OkHttpClient()
+    // Lazy: providers are created before Application.onCreate, where Telemetry starts.
+    private val client by lazy { Telemetry.instrument(OkHttpClient.Builder()).build() }
 
     companion object {
         private val uriMap = mutableMapOf<Uri, Uri>()
