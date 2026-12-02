@@ -15,6 +15,7 @@ import okio.sink
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -27,7 +28,7 @@ class AlbumArtContentProvider : ContentProvider() {
     private val client = OkHttpClient()
 
     companion object {
-        private val uriMap = mutableMapOf<Uri, Uri>()
+        private val uriMap = ConcurrentHashMap<Uri, Uri>()
         private val inProgress = HashMap<Uri, CountDownLatch>()
 
         fun mapUri(uri: Uri): Uri {
@@ -46,7 +47,12 @@ class AlbumArtContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val context = this.context ?: return null
-        val file = File(context.cacheDir, uri.path ?: throw FileNotFoundException())
+        // The provider is exported: only serve files directly inside the art cache, never a
+        // path that escapes it (e.g. "..%2Fshared_prefs%2F...").
+        val file = File(context.cacheDir, uri.lastPathSegment ?: throw FileNotFoundException())
+        if (file.canonicalFile.parentFile != context.cacheDir.canonicalFile) {
+            throw FileNotFoundException(uri.path)
+        }
 
         // Already cached: serve it, even if this process hasn't built the item yet (the host may
         // ask for the now-playing art right after the app restarted).
@@ -87,7 +93,8 @@ class AlbumArtContentProvider : ContentProvider() {
             val tmpFile = File.createTempFile("sharkmarmalade-albumart", ".png", dir)
             try {
                 Log.d(LOG_MARKER, "Downloading $remoteUri ...")
-                client.newCall(request).execute().use {
+                // Bounded, so both attempts fit within the 15 s that waiting requests allow.
+                client.newCall(request).apply { timeout().timeout(6, TimeUnit.SECONDS) }.execute().use {
                     if (it.code != 200) {
                         Log.w(LOG_MARKER, "Failed to download $remoteUri: ${it.code}")
                         return
