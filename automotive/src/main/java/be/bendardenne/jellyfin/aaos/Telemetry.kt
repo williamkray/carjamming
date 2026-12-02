@@ -35,6 +35,15 @@ object Telemetry {
                 // Almost everything happens in the media service, with no activity on screen.
                 .trackBackgroundEvents(true)
                 .trackNonFatalAnrs(true)
+                // Never record credentials that end up in request URLs (QuickConnect secrets,
+                // api keys in stream URLs).
+                .setResourceEventMapper { it.apply { resource.url = redact(resource.url) } }
+                .setErrorEventMapper {
+                    it.apply {
+                        error.message = redact(error.message)
+                        error.resource?.let { r -> r.url = redact(r.url) }
+                    }
+                }
                 .build()
         )
     }
@@ -46,6 +55,11 @@ object Telemetry {
     fun error(message: String, throwable: Throwable?, attributes: Map<String, Any?> = emptyMap()) {
         if (enabled) GlobalRumMonitor.get().addError(message, RumErrorSource.SOURCE, throwable, attributes)
     }
+
+    private val sensitiveParam =
+        Regex("""(?i)([?&](?:secret|api_?key|(?:access_?)?token|pw|password)=)[^&\s]*""")
+
+    internal fun redact(text: String) = sensitiveParam.replace(text, "$1[redacted]")
 
     fun setServer(url: String?) {
         if (enabled) GlobalRumMonitor.get().addAttribute("jellyfin.server", url)
