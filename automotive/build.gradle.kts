@@ -35,11 +35,26 @@ android {
         // Used as the account type in res/xml/authenticator.xml (see Authenticator.ACCOUNT_TYPE).
         resValue("string", "account_type", applicationId!!)
 
-        for ((field, key) in listOf(
-            "DD_CLIENT_TOKEN" to "clientToken", "DD_APPLICATION_ID" to "applicationId",
-            "DD_REMOTE_CONFIG_ID" to "remoteConfigurationId", "DD_SITE" to "site",
-        )) {
-            buildConfigField("String", field, "\"${datadogProps.getProperty(key, "")}\"")
+    }
+
+    // public: what goes on the Play Store, no telemetry (not even the SDK).
+    // telemetry: Datadog RUM for my own testing builds, under its own package so the public app's
+    // data-safety declaration stays "no data collected".
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("public") {
+            dimension = "distribution"
+        }
+        create("telemetry") {
+            dimension = "distribution"
+            applicationIdSuffix = ".testing"
+            resValue("string", "account_type", "org.jobmachine.carjamming.testing")
+            for ((field, key) in listOf(
+                "DD_CLIENT_TOKEN" to "clientToken", "DD_APPLICATION_ID" to "applicationId",
+                "DD_REMOTE_CONFIG_ID" to "remoteConfigurationId", "DD_SITE" to "site",
+            )) {
+                buildConfigField("String", field, "\"${datadogProps.getProperty(key, "")}\"")
+            }
         }
     }
 
@@ -95,8 +110,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.9.2")
     implementation("androidx.media3:media3-session:1.9.2")
     implementation("androidx.media3:media3-datasource-okhttp:1.9.2")
-    implementation("com.datadoghq:dd-sdk-android-rum:3.16.0")
-    implementation("com.datadoghq:dd-sdk-android-okhttp:3.16.0")
+    "telemetryImplementation"("com.datadoghq:dd-sdk-android-rum:3.16.0")
+    "telemetryImplementation"("com.datadoghq:dd-sdk-android-okhttp:3.16.0")
     implementation("androidx.media3:media3-ui:1.9.2")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("org.jellyfin.sdk:jellyfin-core:1.8.6")
