@@ -15,8 +15,10 @@ These apply to the **public** flavor (`org.jobmachine.carjamming`), which contai
 
 ## Other declarations
 - Ads: **No ads.**
-- App access: login required. Provide reviewers a demo Jellyfin server URL and credentials
-  (e.g. a small public demo server), or Play may reject the review.
+- App access: login required. Instructions for reviewers (verified on the emulator, 2026-12-02):
+  > Server: https://demo.jellyfin.org/stable — Username: demo — Password: (leave empty).
+  > This is the Jellyfin project's public demo server. Its music library is small and the
+  > "Latest" tab is empty on it; open "Random" or "Playlists" to browse and play music.
 - Content rating: questionnaire → Music player, no user-generated content shared, no violence etc.
   (expect "Everyone"/PEGI 3).
 - Target audience: 18+ (avoids the families policy; it's a driver-facing app).

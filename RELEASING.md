@@ -43,9 +43,9 @@ Bump `versionCode` in `automotive/build.gradle.kts` for every upload; the versio
 
 - **Personal developer accounts** created after Nov 2023 must run a **closed test with at least
   12 testers opted in for 14 consecutive days** before applying for production access.
-- **Reviewers need to sign in**: provide a reachable demo Jellyfin server and credentials under
-  App content → App access. A small server with only demo content works (see
-  `docker/emulator-tools/` for how the screenshot demo library was generated).
+- **Reviewers need to sign in**: under App content → App access, give them the Jellyfin public
+  demo server (https://demo.jellyfin.org/stable, user `demo`, empty password); exact wording in
+  `assets/carjamming/play/data-safety.md`. Its "Latest" tab is empty, so point them at Random.
 - Production Automotive OS releases are reviewed against the car app quality guidelines.
 
 ## Attribution
