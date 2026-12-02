@@ -120,7 +120,10 @@ class JellyfinMediaTree(
     private suspend fun getLatestAlbums(): List<MediaItem> {
         val response = api.userLibraryApi.getLatestMedia(
             includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            limit = maxItemsPerPage
+            limit = maxItemsPerPage,
+            // Albums have nothing to group, and Jellyfin 10.11 groups music by the (empty) Album
+            // field of album items, which collapses the list to the single newest album.
+            groupItems = false,
         )
 
         return response.content.map {
