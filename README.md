@@ -1,46 +1,55 @@
-# Shark Marmalade
+# CarJamming
 
-![Shark Marmalade UI in a Polestar 2](https://github.com/bendardenne/sharkmarmalade/blob/main/assets/playstore/landscape1.png?raw=true)
+![CarJamming browsing a music library](assets/carjamming/play/screenshots/2-album.png)
 
-Shark Marmalade is a third-party music client for Jellyfin servers, targetting Android Automotive (AAOS).
+CarJamming is a music player for [Jellyfin](https://jellyfin.org) servers, built for cars with
+Android Automotive OS (Google built-in). Sign in to your own server and browse, play and shuffle
+your library from the car's screen.
 
-<a href="https://play.google.com/store/apps/details?id=be.bendardenne.jellyfin.aaos&pcampaignid=web_shar">
-<img width="153" src="https://jellyfin.org/images/store-icons/google-play.png" alt="Jellyfin on Google Play"/>
-</a>
+CarJamming is a fork of [Shark Marmalade](https://github.com/bendardenne/sharkmarmalade) by
+Benoît Dardenne. All the core of the app is his work; this fork adds changes made while getting it
+to behave on a Volvo V60, most of which have also been offered upstream.
 
-## About the project
+## What's different from Shark Marmalade
 
-This is a client I wrote for myself, as at the time there was simply no option available. 
-Shark Marmalade was the first AAOS media player for Jellyfin. 
-It does exactly what I want it to do, and it's not intended to fit everyone's habits. 
-It has an opinionated album-first approach.
+- **Streaming format** setting: stream as AAC or Opus over HLS, so transcoded tracks can be
+  seeked, resume at the right position, and survive the network dropping (instead of restarting).
+- Keeps working on a flaky connection: waits for the network when the car wakes, retries, keeps
+  showing the last loaded lists, and refreshes when the connection comes back.
+- **Play** and **Shuffle** rows at the top of albums and playlists; shuffle survives a restart.
+- Fixes: requests silently failing on slow connections, album art going missing after a failed
+  download or a restart, playback stopping for good after a connection drop.
+- A 96 kbps bitrate option.
 
-I do not have a fancy AI-generated website for it, and I don't take financial contributions.
-This is not even a hobby project, this is something I needed, so I made it. 
+## Requirements
 
-I published it on the play store because I had to (yes, you need to ask permission and pay a $25 fee to install your own software in your own car...).
-I made it public because I figured other people might find it useful, and as a way of contributing back to the Jellyfin ecosystem which I've used for years.
+- A car with Android Automotive OS and Google Play.
+- A Jellyfin server reachable from the car (over the internet, e.g. via a reverse proxy).
 
-In general, I don't intend to spend a lot of time maintaining the app beyond keeping it working, or developping features that I don't need myself.
+## Building
 
-That being said, if you would like to improve Shark Marmalade, PRs are more than welcome and I will happily help you if needed. 
-I have no problem with AI-based contributions, as long as they are human-reviewable and maintainable.
+See [RELEASING.md](RELEASING.md). Builds and the Android Automotive emulator run in containers
+(`docker/`), so nothing needs to be installed locally besides Docker.
 
+## Privacy
 
-## Known compatible cars
+CarJamming only talks to the Jellyfin server you sign in to. See [PRIVACY.md](PRIVACY.md).
 
-Please feel free to add to this list if you manage to use the app in your car! 
+## Credits
 
-- Polestar 2
-- Polestar 3
-- Volvo XC90
-- Volvo XC60
-- Volvo XC40
-- Volvo EX30
-- Chevy Equinox EV
-- Renault / Nissan OpenR Link vehicles
+- **Benoît Dardenne** — author of [Shark Marmalade](https://github.com/bendardenne/sharkmarmalade),
+  which this app is based on.
+- Shark Marmalade contributors, including schredder (account settings and logout) and
+  jampez77 (vehicle list).
+- The [Finale](https://github.com/lizwinn/sharkmarmalade) fork by lizwinn, whose notes and approach
+  (HLS transcoding, pinned shuffle rows) informed several changes here.
+- Changes in this fork were developed with the help of Claude Code (Anthropic).
+- Uses the [Jellyfin Kotlin SDK](https://github.com/jellyfin/jellyfin-sdk-kotlin), AndroidX
+  Media3 and other open-source libraries; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Contributors
+CarJamming is not affiliated with or endorsed by the Jellyfin project, Volvo Cars, Polestar or
+Google.
 
-- @bendardenne
-- @schredder
+## License
+
+GPL-2.0, like Shark Marmalade. See [LICENSE](LICENSE). Source: https://github.com/williamkray/sharkmarmalade
