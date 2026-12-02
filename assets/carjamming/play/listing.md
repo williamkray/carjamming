@@ -30,7 +30,11 @@ Google.
 ## Graphics (in this folder)
 - App icon: icon-512.png (512 × 512)
 - Feature graphic: feature-graphic.png (1024 × 500)
-- Android Automotive OS screenshots: screenshots/*.png (1024 × 768, demo library, no real artwork)
+- Android Automotive OS screenshots (demo library, no real artwork):
+  - landscape: screenshots/*.png (1024 × 768)
+  - portrait: screenshots/portrait/*.png (800 × 1280) — Google asks for at least two of each
+- Phone screenshots (required by the main listing even for car-only apps): phone/*.png
+  (1920 × 1080, the car screenshots on a branded background with a caption)
 
 ## Category / contact
 - Category: Music & Audio
