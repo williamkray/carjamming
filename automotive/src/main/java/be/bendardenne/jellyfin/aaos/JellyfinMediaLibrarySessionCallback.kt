@@ -8,9 +8,11 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
+import androidx.media3.common.C
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -36,12 +38,17 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
+import be.bendardenne.jellyfin.aaos.voice.VoiceOutcome
+import be.bendardenne.jellyfin.aaos.voice.VoiceResult
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearch
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.serializer.toUUID
 import kotlin.collections.listOf
@@ -245,7 +252,14 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
         Log.i(LOG_MARKER, "onAddMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture { resolveMediaItems(mediaItems) }
+        ensureTree(null)
+        return SuspendToFutureAdapter.launchFuture {
+            mediaItems.flatMap {
+                if (VoiceSearch.isSearchRequest(it)) {
+                    (voiceSearch().resolve(it) as? VoiceOutcome.Play)?.result?.tracks.orEmpty()
+                } else resolveMediaItems(listOf(it))
+            }
+        }
     }
 
     override fun onSetMediaItems(
@@ -256,6 +270,11 @@ class JellyfinMediaLibrarySessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
+        // A voice request ("Hey Google, play X") can be the first call after a cold start.
+        ensureTree(null)
+        mediaItems.singleOrNull()?.takeIf { VoiceSearch.isSearchRequest(it) }?.let {
+            return SuspendToFutureAdapter.launchFuture { playFromVoice(mediaSession, it) }
+        }
         return SuspendToFutureAdapter.launchFuture {
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
@@ -279,6 +298,104 @@ class JellyfinMediaLibrarySessionCallback(
             savePlaylist(resolvedItems)
             mediaItemsWithStartPosition
         }
+    }
+
+    private fun voiceSearch(): VoiceSearch {
+        val label = service.applicationInfo.loadLabel(service.packageManager).toString()
+        return VoiceSearch(jellyfinApi, tree, listOf(label))
+    }
+
+    /**
+     * Plays what a voice request asks for. When that fails, a session error says why: the car
+     * shows it (and may read it out) instead of silently doing nothing. Throwing then leaves the
+     * current queue as it was.
+     */
+    private suspend fun playFromVoice(
+        mediaSession: MediaSession,
+        request: MediaItem,
+    ): MediaSession.MediaItemsWithStartPosition {
+        val query = request.requestMetadata.searchQuery.orEmpty()
+        fun signInError() = mediaSession.sendError(
+            SessionError(
+                SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                service.getString(R.string.sign_in_to_your_jellyfin_server),
+                authenticationExtras(),
+            )
+        )
+        if (!accountManager.isAuthenticated) {
+            signInError()
+            throw IllegalStateException("Voice request while signed out")
+        }
+
+        val result = try {
+            when (val outcome = voiceSearch().resolve(request)) {
+                is VoiceOutcome.Play -> outcome.result
+                is VoiceOutcome.Unspecified -> defaultVoiceQueue(mediaSession.player, outcome.shuffle)
+                VoiceOutcome.NotFound -> null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VoiceHandledException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Voice search for '$query' failed", e)
+            if (e is InvalidStatusException && (e.status == 401 || e.status == 403)) {
+                signInError()
+            } else {
+                mediaSession.sendError(
+                    SessionError(SessionError.ERROR_IO, service.getString(R.string.voice_search_failed))
+                )
+            }
+            throw e
+        }
+
+        if (result == null || result.tracks.isEmpty()) {
+            val message = service.getString(R.string.voice_not_found, query)
+            Log.w(LOG_MARKER, message)
+            mediaSession.sendError(SessionError(SessionError.ERROR_BAD_VALUE, message))
+            throw VoiceNotFoundException(message)
+        }
+
+        // Only once the tracks loaded, so a failed search doesn't change the shuffle mode.
+        mediaSession.player.shuffleModeEnabled = result.shuffle
+        mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+        savePlaylist(result.tracks)
+        return MediaSession.MediaItemsWithStartPosition(
+            result.tracks, result.startIndex, result.startPositionMs
+        )
+    }
+
+    /** Nothing in the library matched a voice request: expected, not a bug. */
+    class VoiceNotFoundException(message: String) : Exception(message)
+
+    /** A voice request was handled without replacing the queue (failing leaves it as it is). */
+    class VoiceHandledException : Exception("Handled without a new queue")
+
+    /**
+     * "Play some music": carry on with the current queue, or resume the last one, or else shuffle
+     * the library. "Shuffle my music" ([shuffle]): shuffle the library.
+     */
+    private suspend fun defaultVoiceQueue(player: Player, shuffle: Boolean): VoiceResult? {
+        if (!shuffle && player.mediaItemCount > 0) {
+            // Keep the queue (and its shuffle order) as it is.
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+            throw VoiceHandledException()
+        }
+        if (!shuffle) {
+            val prefs = PreferenceManager.getDefaultSharedPreferences(service)
+            val ids = prefs.getString(PLAYLIST_IDS_PREF, "").orEmpty().split(",").filter { it.isNotEmpty() }
+            val saved = if (ids.isEmpty()) emptyList() else tree.getItems(ids)
+            // The saved index and position are only right if the whole queue is still there.
+            if (saved.isNotEmpty() && saved.all { it != null }) {
+                val index = prefs.getInt(PLAYLIST_INDEX_PREF, 0).coerceIn(0, saved.size - 1)
+                val position = prefs.getLong(PLAYLIST_TRACK_POSITON_MS_PREF, 0)
+                return VoiceResult(saved.filterNotNull(), index, player.shuffleModeEnabled, position)
+            }
+        }
+        return tree.getRandomTracks(VoiceSearch.MAX_TRACKS)
+            .takeIf { it.isNotEmpty() }
+            ?.let { VoiceResult(it, C.INDEX_UNSET, true) }
     }
 
     /**

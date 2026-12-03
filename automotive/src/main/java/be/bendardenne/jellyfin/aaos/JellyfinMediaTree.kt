@@ -21,6 +21,8 @@ import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.serializer.toUUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class JellyfinMediaTree(
     private val context: Context,
@@ -249,6 +251,61 @@ class JellyfinMediaTree(
         })
 
         return items
+    }
+
+    /** Up to [limit] tracks by an artist, in random order (so a cap still samples them all). */
+    suspend fun getArtistTracks(id: String, limit: Int): List<MediaItem> =
+        randomTracks(limit) { artistIds = listOf(id.toUUID()) }
+
+    /** Up to [limit] tracks of a genre (by its ID), in random order. */
+    suspend fun getGenreTracks(genreId: String, limit: Int): List<MediaItem> =
+        randomTracks(limit) { genreIds = listOf(genreId.toUUID()) }
+
+    /** Up to [limit] tracks from the whole library, in random order. */
+    suspend fun getRandomTracks(limit: Int): List<MediaItem> = randomTracks(limit) {}
+
+    private class TrackFilter {
+        var artistIds: List<org.jellyfin.sdk.model.UUID>? = null
+        var genreIds: List<org.jellyfin.sdk.model.UUID>? = null
+    }
+
+    // Off the main thread: the SDK reads response bodies on the caller's thread, and these can be
+    // hundreds of tracks.
+    private suspend fun randomTracks(limit: Int, filter: TrackFilter.() -> Unit): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+        val f = TrackFilter().apply(filter)
+        val response = api.itemsApi.getItems(
+            recursive = true,
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            artistIds = f.artistIds,
+            genreIds = f.genreIds,
+            sortBy = listOf(ItemSortBy.RANDOM),
+            limit = limit,
+            enableUserData = false,
+        )
+
+        response.content.items.map {
+            val item = itemFactory.create(it)
+            mediaItems.put(item.mediaId, item)
+            item
+        }
+    }
+
+    /**
+     * Items by ID, in that order, with null for those no longer in the library. Fetches the
+     * uncached ones in batches rather than one request each (a saved queue can be 500 tracks).
+     */
+    suspend fun getItems(ids: List<String>): List<MediaItem?> = withContext(Dispatchers.IO) {
+        val missing = ids.filter { mediaItems.getIfPresent(it) == null }.distinct()
+        for (chunk in missing.chunked(100)) {
+            val uuids = chunk.mapNotNull { runCatching { it.toUUID() }.getOrNull() }
+            if (uuids.isEmpty()) continue
+            api.itemsApi.getItems(ids = uuids, enableUserData = false).content.items.forEach {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+            }
+        }
+        ids.map { mediaItems.getIfPresent(it) }
     }
 
     /**
