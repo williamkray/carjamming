@@ -48,6 +48,8 @@ android {
         create("telemetry") {
             dimension = "distribution"
             applicationIdSuffix = ".testing"
+            // Shows in the Play Console release name and Settings → App version (e.g. 1.0.9-telemetry).
+            versionNameSuffix = "-telemetry"
             resValue("string", "account_type", "org.jobmachine.carjamming.testing")
             for ((field, key) in listOf(
                 "DD_CLIENT_TOKEN" to "clientToken", "DD_APPLICATION_ID" to "applicationId",
