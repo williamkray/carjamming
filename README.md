@@ -52,4 +52,4 @@ Google.
 
 ## License
 
-GPL-2.0, like Shark Marmalade. See [LICENSE](LICENSE). Source: https://github.com/williamkray/sharkmarmalade
+GPL-2.0, like Shark Marmalade. See [LICENSE](LICENSE). Source: https://github.com/williamkray/carjamming

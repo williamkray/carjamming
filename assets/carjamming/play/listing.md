@@ -22,7 +22,7 @@ You need your own Jellyfin server, reachable from the car. CarJamming only talks
 no ads, no analytics, no tracking.
 
 CarJamming is free software (GPL-2.0), based on Shark Marmalade by Benoît Dardenne. Source code:
-https://github.com/williamkray/sharkmarmalade
+https://github.com/williamkray/carjamming
 
 CarJamming is not affiliated with or endorsed by the Jellyfin project, Volvo Cars, Polestar or
 Google.
@@ -38,5 +38,5 @@ Google.
 
 ## Category / contact
 - Category: Music & Audio
-- Website / support: https://github.com/williamkray/sharkmarmalade
-- Privacy policy URL: https://github.com/williamkray/sharkmarmalade/blob/release/carjamming/PRIVACY.md
+- Website / support: https://github.com/williamkray/carjamming
+- Privacy policy URL: https://github.com/williamkray/carjamming/blob/release/carjamming/PRIVACY.md
