@@ -20,6 +20,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_USING_CAR_APP_LIBRARY_INTENT_COMPAT
@@ -31,7 +32,12 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
@@ -39,10 +45,12 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parseInList
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.PlayAll
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TRANSCODE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import be.bendardenne.jellyfin.aaos.voice.VoiceOutcome
 import be.bendardenne.jellyfin.aaos.voice.VoiceResult
@@ -101,6 +109,10 @@ class JellyfinMediaLibrarySessionCallback(
                     }
                 }
             }
+
+            if (key in PREF_TABS) {
+                subscriptions.keys.forEach { it.notifyChildrenChanged(ROOT_ID, Int.MAX_VALUE, null) }
+            }
         }
 
     // When the network comes back after being lost, have browsers reload what they show, so an
@@ -135,7 +147,10 @@ class JellyfinMediaLibrarySessionCallback(
             tree.evictCache()
         }
 
-        val ids = setOf(ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS) +
+        val ids = setOf(
+            ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS,
+            ARTISTS_AZ, ALBUMS_AZ, RECENTLY_PLAYED, GENRES
+        ) +
                 subscriptions.values.flatten()
         ids.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
     }
@@ -201,6 +216,13 @@ class JellyfinMediaLibrarySessionCallback(
         Log.i(LOG_MARKER, "onGetRoot")
 
         ensureTree(params)
+
+        params?.extras?.getInt(MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 0)
+            ?.takeIf { it > 0 }
+            ?.let {
+                tree.rootChildrenLimit = it
+                Log.d(LOG_MARKER, "Root children limit: $it")
+            }
 
         return reported("onGetLibraryRoot") {
             LibraryResult.ofItem(
@@ -304,7 +326,11 @@ class JellyfinMediaLibrarySessionCallback(
             return SuspendToFutureAdapter.launchFuture { playFromVoice(mediaSession, it) }
         }
         return reported("onSetMediaItems") {
-            val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
+            // A genre's Shuffle row is played like the albums' Shuffle rows (shuffle mode on).
+            val playAll = mediaItems.singleOrNull()?.let {
+                parsePlayAll(it.mediaId)
+                    ?: it.mediaId.takeIf { id -> id.startsWith(GENRE_SHUFFLE_PREFIX) }?.let { id -> PlayAll(id, true) }
+            }
             if (playAll != null) {
                 val tracks = resolveMediaItems(mediaItems)
                 // Only once the tracks loaded, so a failed load doesn't leave shuffle changed.

@@ -33,6 +33,30 @@
         <item>Opus</item>
     </string-array>
 
+    <string-array name="tabView">
+        <item>None</item>
+        <item>Latest</item>
+        <item>Random</item>
+        <item>Favourites</item>
+        <item>Playlists</item>
+        <item>Artists A–Z</item>
+        <item>Albums A–Z</item>
+        <item>Recently played</item>
+        <item>Genres</item>
+    </string-array>
+
+    <string-array name="tabViewValues">
+        <item>none</item>
+        <item>latest</item>
+        <item>random</item>
+        <item>favourites</item>
+        <item>playlists</item>
+        <item>artists_az</item>
+        <item>albums_az</item>
+        <item>recently_played</item>
+        <item>genres</item>
+    </string-array>
+
     <string-array name="albumBehaviour">
         <item>Expand</item>
         <item>Play</item>
