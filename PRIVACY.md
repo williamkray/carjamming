@@ -26,4 +26,4 @@ Google Play and your car's operating system may collect information under their 
 
 **Contact**
 
-Questions: open an issue at https://github.com/williamkray/sharkmarmalade/issues.
+Questions: open an issue at https://github.com/williamkray/carjamming/issues.
