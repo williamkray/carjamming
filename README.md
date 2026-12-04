@@ -16,6 +16,8 @@ to behave on a Volvo V60, most of which have also been offered upstream.
   seeked, resume at the right position, and survive the network dropping (instead of restarting).
 - Keeps working on a flaky connection: waits for the network when the car wakes, retries, keeps
   showing the last loaded lists, and refreshes when the connection comes back.
+- **Voice control**: "Hey Google, play …" plays an artist, album, playlist, song or genre from
+  your library, e.g. "play the album Abbey Road", "play Queen on shuffle" or "shuffle my music".
 - **Play** and **Shuffle** rows at the top of albums and playlists; shuffle survives a restart.
 - Fixes: requests silently failing on slow connections, album art going missing after a failed
   download or a restart, playback stopping for good after a connection drop.
