@@ -15,6 +15,7 @@ import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_USING_CAR_APP_LIBRARY_INTENT_COMPAT
@@ -27,7 +28,11 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
@@ -35,6 +40,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -85,6 +91,10 @@ class JellyfinMediaLibrarySessionCallback(
                     }
                 }
             }
+
+            if (key in PREF_TABS) {
+                subscriptions.keys.forEach { it.notifyChildrenChanged(ROOT_ID, Int.MAX_VALUE, null) }
+            }
         }
 
     init {
@@ -101,7 +111,10 @@ class JellyfinMediaLibrarySessionCallback(
             tree.evictCache()
         }
 
-        val ids = setOf(ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS) +
+        val ids = setOf(
+            ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS,
+            ARTISTS_AZ, ALBUMS_AZ, RECENTLY_PLAYED, GENRES
+        ) +
                 subscriptions.values.flatten()
         ids.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
     }
@@ -167,6 +180,13 @@ class JellyfinMediaLibrarySessionCallback(
         Log.i(LOG_MARKER, "onGetRoot")
 
         ensureTree(params)
+
+        params?.extras?.getInt(MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 0)
+            ?.takeIf { it > 0 }
+            ?.let {
+                tree.rootChildrenLimit = it
+                Log.d(LOG_MARKER, "Root children limit: $it")
+            }
 
         return SuspendToFutureAdapter.launchFuture {
             LibraryResult.ofItem(

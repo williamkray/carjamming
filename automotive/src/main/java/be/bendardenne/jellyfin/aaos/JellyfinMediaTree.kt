@@ -3,17 +3,43 @@ package be.bendardenne.jellyfin.aaos
 import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
+import androidx.media3.common.MediaMetadata.MEDIA_TYPE_GENRE
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
+import androidx.preference.PreferenceManager
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_ARTISTS_AZ
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_DEFAULTS
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_FAVOURITES
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_GENRES
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_LATEST
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_NONE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_PLAYLISTS
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_RANDOM
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TAB_RECENTLY_PLAYED
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistsApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.musicGenresApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -29,6 +55,28 @@ class JellyfinMediaTree(
     private val maxItemsPerPage: Int = 120
 ) {
 
+    private companion object {
+        const val RECENT_TRACK_SCAN = 200
+        const val GENRE_SHUFFLE_LIMIT = 200
+
+        val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() }
+
+        val TAB_TO_ID = mapOf(
+            TAB_LATEST to LATEST_ALBUMS,
+            TAB_RANDOM to RANDOM_ALBUMS,
+            TAB_FAVOURITES to FAVOURITES,
+            TAB_PLAYLISTS to PLAYLISTS,
+            TAB_ARTISTS_AZ to ARTISTS_AZ,
+            TAB_ALBUMS_AZ to ALBUMS_AZ,
+            TAB_RECENTLY_PLAYED to RECENTLY_PLAYED,
+            TAB_GENRES to GENRES
+        )
+    }
+
+    /** Maximum number of root tabs the client can display, as hinted at connection. */
+    @Volatile
+    var rootChildrenLimit: Int = Int.MAX_VALUE
+
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
         .maximumSize(1000)
         .build()
@@ -42,9 +90,19 @@ class JellyfinMediaTree(
                 RANDOM_ALBUMS -> itemFactory.randomAlbums()
                 FAVOURITES -> itemFactory.favourites()
                 PLAYLISTS -> itemFactory.playlists()
+                ARTISTS_AZ -> itemFactory.artistsAz()
+                ALBUMS_AZ -> itemFactory.albumsAz()
+                RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
+                GENRES -> itemFactory.genres()
                 else -> {
-                    val response = api.userLibraryApi.getItem(id.toUUID())
-                    itemFactory.create(response.content)
+                    if (id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX)) {
+                        itemFactory.letterFolder(id, id.substringAfter(':'))
+                    } else if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
+                        itemFactory.genreShuffle(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+                    } else {
+                        val response = api.userLibraryApi.getItem(id.toUUID())
+                        itemFactory.create(response.content)
+                    }
                 }
             }
 
@@ -56,20 +114,178 @@ class JellyfinMediaTree(
 
     suspend fun getChildren(id: String): List<MediaItem> {
         return when (id) {
-            ROOT_ID -> listOf(
-                getItem(LATEST_ALBUMS),
-                getItem(RANDOM_ALBUMS),
-                getItem(FAVOURITES),
-                getItem(PLAYLISTS)
-            )
+            ROOT_ID -> rootChildIds().map { getItem(it) }
 
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourite()
             PLAYLISTS -> getPlaylists()
-            else -> getItemChildren(id)
+            ARTISTS_AZ -> getLetterIndex(ARTISTS_AZ_PREFIX)
+            ALBUMS_AZ -> getLetterIndex(ALBUMS_AZ_PREFIX)
+            RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
+            GENRES -> getGenres()
+            else -> {
+                if (id.startsWith(ARTISTS_AZ_PREFIX)) {
+                    getArtistsByLetter(id.substringAfter(':'))
+                } else if (id.startsWith(ALBUMS_AZ_PREFIX)) {
+                    getAlbumsByLetter(id.substringAfter(':'))
+                } else if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
+                    getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+                } else {
+                    getItemChildren(id)
+                }
+            }
         }
     }
+
+    private fun rootChildIds(): List<String> {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        fun resolve(tokens: List<String>) = tokens.mapNotNull { TAB_TO_ID[it] }.distinct()
+        val chosen = resolve(PREF_TABS.mapIndexed { i, k ->
+            prefs.getString(k, TAB_DEFAULTS[i]) ?: TAB_NONE
+        })
+        return chosen.ifEmpty { resolve(TAB_DEFAULTS) }.take(rootChildrenLimit)
+    }
+
+    /** Name filters for a letter bucket; "#" (anything not starting with a-z) needs two queries. */
+    private data class NameFilter(
+        val startsWith: String? = null,
+        val lessThan: String? = null,
+        val startsWithOrGreater: String? = null
+    )
+
+    private fun nameFilters(letter: String): List<NameFilter> =
+        if (letter == "#") listOf(NameFilter(lessThan = "a"), NameFilter(startsWithOrGreater = "{"))
+        else listOf(NameFilter(startsWith = letter.lowercase()))
+
+    private suspend fun albumArtists(f: NameFilter, countOnly: Boolean) =
+        api.artistsApi.getAlbumArtists(
+            nameStartsWith = f.startsWith,
+            nameLessThan = f.lessThan,
+            nameStartsWithOrGreater = f.startsWithOrGreater,
+            sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
+            limit = if (countOnly) 1 else null,
+            enableImages = if (countOnly) false else null,
+            enableTotalRecordCount = if (countOnly) true else null
+        ).content
+
+    private suspend fun albums(f: NameFilter, countOnly: Boolean) =
+        api.itemsApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+            recursive = true,
+            nameStartsWith = f.startsWith,
+            nameLessThan = f.lessThan,
+            nameStartsWithOrGreater = f.startsWithOrGreater,
+            sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
+            limit = if (countOnly) 1 else null,
+            enableImages = if (countOnly) false else null,
+            enableTotalRecordCount = if (countOnly) true else null
+        ).content
+
+    private suspend fun getLetterIndex(prefix: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                LETTERS.map { l ->
+                    async {
+                        l to nameFilters(l).sumOf { f ->
+                            if (prefix == ARTISTS_AZ_PREFIX) albumArtists(f, true).totalRecordCount
+                            else albums(f, true).totalRecordCount
+                        }
+                    }
+                }.awaitAll().filter { it.second > 0 }.map { getItem(prefix + it.first) }
+            }
+        }
+
+    private suspend fun getArtistsByLetter(letter: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            nameFilters(letter).flatMap { albumArtists(it, false).items }.map {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        }
+
+    private suspend fun getAlbumsByLetter(letter: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            nameFilters(letter).flatMap { albums(it, false).items }.map {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        }
+
+    private suspend fun getRecentlyPlayedAlbums(): List<MediaItem> = withContext(Dispatchers.IO) {
+        // Jellyfin has no "recently played albums" query: find the latest played tracks and
+        // derive their albums.
+        val tracks = api.itemsApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            recursive = true,
+            filters = listOf(ItemFilter.IS_PLAYED),
+            sortBy = listOf(ItemSortBy.DATE_PLAYED),
+            sortOrder = listOf(SortOrder.DESCENDING),
+            limit = RECENT_TRACK_SCAN,
+            enableImages = false
+        ).content.items
+
+        val albumIds = tracks.mapNotNull { it.albumId }.distinct().take(maxItemsPerPage)
+        if (albumIds.isEmpty()) {
+            return@withContext emptyList()
+        }
+
+        val byId = api.itemsApi.getItems(ids = albumIds).content.items.associateBy { it.id }
+        albumIds.mapNotNull { byId[it] }.map {
+            val item = itemFactory.create(it)
+            mediaItems.put(item.mediaId, item)
+            item
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun getGenres(): List<MediaItem> = withContext(Dispatchers.IO) {
+        val response = api.musicGenresApi.getMusicGenres(
+            sortBy = listOf(ItemSortBy.SORT_NAME),
+            enableImages = false
+        )
+
+        response.content.items.map {
+            val item = itemFactory.create(it)
+            mediaItems.put(item.mediaId, item)
+            item
+        }
+    }
+
+    private suspend fun getGenreChildren(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val response = api.itemsApi.getItems(
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                recursive = true,
+                genreIds = listOf(id.toUUID()),
+                sortBy = listOf(ItemSortBy.SORT_NAME)
+            )
+
+            listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) + response.content.items.map {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        }
+
+    private suspend fun getGenreShuffleTracks(genreId: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val response = api.itemsApi.getItems(
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = GENRE_SHUFFLE_LIMIT
+            )
+
+            response.content.items.map {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        }
 
     private suspend fun getLatestAlbums(): List<MediaItem> {
         val response = api.userLibraryApi.getLatestMedia(
@@ -118,6 +334,10 @@ class JellyfinMediaTree(
     private suspend fun getItemChildren(id: String): List<MediaItem> {
         if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_ARTIST) {
             return getArtistAlbums(id)
+        }
+
+        if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_GENRE) {
+            return getGenreChildren(id)
         }
 
         var sortBy = listOf(

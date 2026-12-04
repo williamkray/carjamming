@@ -37,6 +37,13 @@ class MediaItemFactory(
         const val RANDOM_ALBUMS = "RANDOM_ALBUMS_ID"
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
+        const val ARTISTS_AZ = "ARTISTS_AZ_ID"
+        const val ALBUMS_AZ = "ALBUMS_AZ_ID"
+        const val RECENTLY_PLAYED = "RECENTLY_PLAYED_ID"
+        const val GENRES = "GENRES_ID"
+        const val ARTISTS_AZ_PREFIX = "ARTISTS_AZ:"
+        const val ALBUMS_AZ_PREFIX = "ALBUMS_AZ:"
+        const val GENRE_SHUFFLE_PREFIX = "GENRE_SHUFFLE:"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -85,6 +92,104 @@ class MediaItemFactory(
 
         return MediaItem.Builder()
             .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun folder(
+        id: String,
+        title: String,
+        icon: String?,
+        mediaType: Int,
+        browsableStyle: Int?,
+        playableStyle: Int?
+    ): MediaItem {
+        val extras = Bundle()
+        if (playableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, playableStyle)
+        }
+        if (browsableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, browsableStyle)
+        }
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setExtras(extras)
+            .setMediaType(mediaType)
+
+        if (icon != null) {
+            metadata.setArtworkUri("android.resource://${context.packageName}/drawable/$icon".toUri())
+        }
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata.build())
+            .build()
+    }
+
+    fun artistsAz(): MediaItem {
+        return folder(
+            ARTISTS_AZ, "Artists A–Z", "person", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun albumsAz(): MediaItem {
+        return folder(
+            ALBUMS_AZ, "Albums A–Z", "album", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun letterFolder(id: String, letter: String): MediaItem {
+        val mediaType = if (id.startsWith(ARTISTS_AZ_PREFIX))
+            MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS
+        else
+            MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
+
+        return folder(
+            id, letter, null, mediaType,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun recentlyPlayed(): MediaItem {
+        return folder(
+            RECENTLY_PLAYED, "Recently played", "history", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun genres(): MediaItem {
+        return folder(
+            GENRES, "Genres", "genres", MediaMetadata.MEDIA_TYPE_FOLDER_GENRES,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    private fun forGenre(item: BaseItemDto): MediaItem {
+        return folder(
+            item.id.toString(), item.name ?: "", null, MediaMetadata.MEDIA_TYPE_GENRE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun genreShuffle(genreId: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle("Shuffle")
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri("android.resource://${context.packageName}/drawable/shuffle".toUri())
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(GENRE_SHUFFLE_PREFIX + genreId)
             .setMediaMetadata(metadata)
             .build()
     }
@@ -299,6 +404,7 @@ class MediaItemFactory(
             BaseItemKind.MUSIC_ALBUM -> forAlbum(baseItemDto, group)
             BaseItemKind.PLAYLIST -> forPlaylist(baseItemDto, group)
             BaseItemKind.AUDIO -> forTrack(baseItemDto, group, parent)
+            BaseItemKind.MUSIC_GENRE -> forGenre(baseItemDto)
             else -> throw UnsupportedOperationException("Can't create mediaItem for ${baseItemDto.type}")
         }
     }
