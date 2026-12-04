@@ -8,7 +8,7 @@ your library from the car's screen.
 
 CarJamming is a fork of [Shark Marmalade](https://github.com/bendardenne/sharkmarmalade) by
 Benoît Dardenne. All the core of the app is his work; this fork adds changes made while getting it
-to behave on a Volvo V60, most of which have also been offered upstream.
+to behave on a Volvo V60, most of which are intended for upstream.
 
 ## What's different from Shark Marmalade
 
