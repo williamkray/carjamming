@@ -30,7 +30,7 @@
     <string name="play_all">Play</string>
     <string name="shuffle_all">Shuffle</string>
     <string name="credits">Credits</string>
-    <string name="credits_summary">Based on Shark Marmalade by Benoît Dardenne. Free software (GPL-2.0); source at github.com/williamkray/sharkmarmalade. Not affiliated with the Jellyfin project.</string>
+    <string name="credits_summary">Based on Shark Marmalade by Benoît Dardenne. Free software (GPL-2.0); source at github.com/williamkray/carjamming. Not affiliated with the Jellyfin project.</string>
     <string name="upload_logs">Upload logs to Jellyfin server</string>
     <string name="log_uploaded">Logfile uploaded to server</string>
     <string name="account">Account</string>
