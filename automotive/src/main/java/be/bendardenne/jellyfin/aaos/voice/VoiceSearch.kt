@@ -17,8 +17,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistsApi
-import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.musicGenresApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 
@@ -77,7 +77,7 @@ class VoiceSearch(
         Log.i(LOG_MARKER, "Voice query '${item.requestMetadata.searchQuery}' " +
                 "extras=${item.requestMetadata.extras} -> $readings")
         val first = readings.first()
-        if (first.name.isBlank()) return VoiceOutcome.Unspecified(first.shuffle)
+        if (first.name.isBlank() && !first.isDecadeOnly) return VoiceOutcome.Unspecified(first.shuffle)
 
         val plan = if (first.focus == VoiceFocus.FAVOURITES) VoicePlan.Favourites(first.shuffle)
         else findPlan(readings)
@@ -93,13 +93,38 @@ class VoiceSearch(
     /** The first search that failed (e.g. a network error) during [resolve]. */
     private var searchFailure: Exception? = null
 
+    /**
+     * Searches every reading and picks a plan: see [VoiceRanker.preferExact] for how the decade
+     * readings ("90s rock") rank against the others; when nothing matches by name, Jellyfin's
+     * own results for the most likely reading. A decade plan that then finds no tracks is "not
+     * found": it doesn't fall back to the whole genre.
+     */
     private suspend fun findPlan(readings: List<VoiceRequest>): VoicePlan? = coroutineScope {
         // Readings often share searches ("nevermore by x" and "nevermore"): run each once.
         val searches = mutableMapOf<Pair<String, VoiceFocus>, Deferred<List<VoiceCandidate>>>()
         fun cached(term: String, focus: VoiceFocus) =
             searches.getOrPut(term to focus) { async { search(term, focus) } }
 
-        val ranked = readings.map { r -> async { VoiceRanker.rank(r, cached(r.name, r.focus).await(), true) } }
+        val (decadeReadings, named) = readings.partition { it.decade != null }
+
+        // A genre within a decade: the best genre match (also trying the genre's longest word,
+        // for "hip hop" vs "Hip-Hop"). Otherwise the whole decade, if that's what was asked.
+        val decadePlan = async {
+            val genres = decadeReadings.filter { !it.isDecadeOnly }.map { r ->
+                async {
+                    val ranked = VoiceRanker.rank(r, cached(r.name, VoiceFocus.GENRE).await(), true)
+                    val word = longestWord(r.name)
+                    if (ranked?.score == 3 || word == null) ranked
+                    else VoiceRanker.best(
+                        listOf(ranked, VoiceRanker.rank(r, cached(word, VoiceFocus.GENRE).await(), true))
+                    )
+                }
+            }.awaitAll()
+            VoiceRanker.best(genres)?.plan
+                ?: decadeReadings.firstOrNull { it.isDecadeOnly }?.let { VoicePlan.Decade(it.decade!!) }
+        }
+
+        val ranked = named.map { r -> async { VoiceRanker.rank(r, cached(r.name, r.focus).await(), true) } }
             .awaitAll()
         var best = VoiceRanker.best(ranked)
 
@@ -107,24 +132,28 @@ class VoiceSearch(
         // Vibes". For each reading that didn't match exactly, and could still beat the best
         // match, also search for its longest word and let the ranker check the whole name.
         val bestSoFar = best
-        val retries = readings.filterIndexed { i, r ->
+        val retries = named.filterIndexed { i, r ->
             (ranked[i]?.score ?: 0) < 3 && (bestSoFar == null || bestSoFar.score < 3 ||
                     VoiceRanker.coverage(r) > bestSoFar.coverage)
         }
         if (retries.isNotEmpty()) {
             val retried = retries.mapNotNull { r ->
-                val word = VoiceRanker.normalize(r.name).split(" ").filter { it.length > 2 }
-                    .maxByOrNull { it.length }
-                if (word == null || word == VoiceRanker.normalize(r.name)) null
-                else async { VoiceRanker.rank(r, cached(word, r.focus).await(), true) }
+                val word = longestWord(r.name) ?: return@mapNotNull null
+                async { VoiceRanker.rank(r, cached(word, r.focus).await(), true) }
             }.awaitAll()
             best = VoiceRanker.best(listOf(best) + retried)
         }
 
-        // Nothing matched by name: trust Jellyfin's results for the most likely reading.
-        best?.plan ?: readings.firstNotNullOfOrNull { r ->
-            VoiceRanker.choose(r, cached(r.name, r.focus).await())
-        }
+        VoiceRanker.preferExact(best, decadePlan.await())
+            // Nothing matched by name: trust Jellyfin's results for the most likely reading.
+            ?: named.firstNotNullOfOrNull { r -> VoiceRanker.choose(r, cached(r.name, r.focus).await()) }
+    }
+
+    /** The longest word of a name (to search for), or null if that's the whole name. */
+    private fun longestWord(name: String): String? {
+        val normalized = VoiceRanker.normalize(name)
+        val word = normalized.split(" ").filter { it.length > 2 }.maxByOrNull { it.length }
+        return word?.takeIf { it != normalized }
     }
 
     private suspend fun search(term: String, focus: VoiceFocus): List<VoiceCandidate> =
@@ -169,9 +198,17 @@ class VoiceSearch(
         )
             .content.items.mapNotNull { it.toCandidate() }
 
+    // MusicGenres rather than Genres: on some servers /Genres?IncludeItemTypes=Audio leaves out
+    // genres (Holiday, Reggae, Classical) that /MusicGenres lists. Deprecated in the SDK, but
+    // it's what the Genres browse view uses too.
+    @Suppress("DEPRECATION")
     private suspend fun genres(term: String): List<VoiceCandidate> =
-        api.genresApi.getGenres(searchTerm = term, limit = SEARCH_LIMIT, enableImages = false)
-            .content.items.mapNotNull { it.toCandidate(VoiceFocus.GENRE) }
+        api.musicGenresApi.getMusicGenres(
+            searchTerm = term,
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            limit = SEARCH_LIMIT,
+            enableImages = false,
+        ).content.items.mapNotNull { it.toCandidate(VoiceFocus.GENRE) }
 
     private fun BaseItemDto.toCandidate(asKind: VoiceFocus? = null): VoiceCandidate? {
         val kind = asKind ?: when (type) {
@@ -221,7 +258,10 @@ class VoiceSearch(
             is VoicePlan.Artist -> tree.getArtistTracks(plan.id, MAX_TRACKS)
                 .takeIf { it.isNotEmpty() }?.let { VoiceResult(it, C.INDEX_UNSET, true) }
 
-            is VoicePlan.Genre -> tree.getGenreTracks(plan.id, MAX_TRACKS)
+            is VoicePlan.Genre -> tree.getGenreTracks(plan.id, MAX_TRACKS, plan.decade)
+                .takeIf { it.isNotEmpty() }?.let { VoiceResult(it, C.INDEX_UNSET, true) }
+
+            is VoicePlan.Decade -> tree.getDecadeTracks(plan.decade, MAX_TRACKS)
                 .takeIf { it.isNotEmpty() }?.let { VoiceResult(it, C.INDEX_UNSET, true) }
         }
     }
