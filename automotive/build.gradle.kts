@@ -27,7 +27,7 @@ android {
         targetSdk = 36
         // Bump for every Play upload; the version name shows it (e.g. 1.0.7) so the installed
         // build is visible in Settings.
-        versionCode = 10
+        versionCode = 11
         versionName = "1.0.$versionCode"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
