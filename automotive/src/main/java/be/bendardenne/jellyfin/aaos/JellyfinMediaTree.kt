@@ -294,7 +294,10 @@ class JellyfinMediaTree(
 
     @Suppress("DEPRECATION")
     private suspend fun getGenres(): List<MediaItem> = withContext(Dispatchers.IO) {
+        // Only genres of tracks: artists also carry genres (from online metadata providers),
+        // which would list genres no track in the library has.
         val response = api.musicGenresApi.getMusicGenres(
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
             sortBy = listOf(ItemSortBy.SORT_NAME),
             enableImages = false
         )
