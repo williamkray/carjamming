@@ -49,6 +49,8 @@ class MediaItemFactory(
         const val ARTISTS_AZ_PREFIX = "ARTISTS_AZ:"
         const val ALBUMS_AZ_PREFIX = "ALBUMS_AZ:"
         const val GENRE_SHUFFLE_PREFIX = "GENRE_SHUFFLE:"
+        const val GENRE_DECADE_PREFIX = "GENRE_DECADE:"
+        const val GENRE_DECADE_SHUFFLE_PREFIX = "GENRE_DECADE_SHUFFLE:"
         const val PARENT_KEY = "PARENT_KEY"
 
         // "Play" / "Shuffle" rows above an album's or playlist's tracks: prefix + parent id.
@@ -230,7 +232,28 @@ class MediaItemFactory(
         )
     }
 
-    fun genreShuffle(genreId: String): MediaItem {
+    /** Small "Decades" tile on a genre page; [id] is a GENRE_DECADE_PREFIX id. */
+    fun genreDecadeFolder(id: String, decade: Int): MediaItem {
+        val item = folder(
+            id, "${decade}s", null, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        val extras = Bundle(item.mediaMetadata.extras!!)
+        extras.putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, "Decades")
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        return item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
+            .build()
+    }
+
+    /** Playable "Shuffle" row; [id] is the full media id (a GENRE_*SHUFFLE_PREFIX id). */
+    fun shuffle(id: String): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle("Shuffle")
             .setIsBrowsable(false)
@@ -240,7 +263,7 @@ class MediaItemFactory(
             .build()
 
         return MediaItem.Builder()
-            .setMediaId(GENRE_SHUFFLE_PREFIX + genreId)
+            .setMediaId(id)
             .setMediaMetadata(metadata)
             .build()
     }

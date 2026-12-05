@@ -35,6 +35,7 @@ import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
@@ -326,10 +327,12 @@ class JellyfinMediaLibrarySessionCallback(
             return SuspendToFutureAdapter.launchFuture { playFromVoice(mediaSession, it) }
         }
         return reported("onSetMediaItems") {
-            // A genre's Shuffle row is played like the albums' Shuffle rows (shuffle mode on).
+            // A genre's (or genre decade's) Shuffle row is played like the albums' Shuffle rows (shuffle mode on).
             val playAll = mediaItems.singleOrNull()?.let {
                 parsePlayAll(it.mediaId)
-                    ?: it.mediaId.takeIf { id -> id.startsWith(GENRE_SHUFFLE_PREFIX) }?.let { id -> PlayAll(id, true) }
+                    ?: it.mediaId.takeIf { id ->
+                        id.startsWith(GENRE_SHUFFLE_PREFIX) || id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX)
+                    }?.let { id -> PlayAll(id, true) }
             }
             if (playAll != null) {
                 val tracks = resolveMediaItems(mediaItems)
