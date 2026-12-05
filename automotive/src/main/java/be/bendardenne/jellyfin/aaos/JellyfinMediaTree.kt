@@ -609,9 +609,19 @@ class JellyfinMediaTree(
     suspend fun getArtistTracks(id: String, limit: Int): List<MediaItem> =
         randomTracks(limit) { artistIds = listOf(id.toUUID()) }
 
-    /** Up to [limit] tracks of a genre (by its ID), in random order. */
-    suspend fun getGenreTracks(genreId: String, limit: Int): List<MediaItem> =
-        randomTracks(limit) { genreIds = listOf(genreId.toUUID()) }
+    /**
+     * Up to [limit] tracks of a genre (by its ID), in random order; only those from [decade]
+     * (its first year, e.g. 1990) if set.
+     */
+    suspend fun getGenreTracks(genreId: String, limit: Int, decade: Int? = null): List<MediaItem> =
+        randomTracks(limit) {
+            genreIds = listOf(genreId.toUUID())
+            years = decade?.let { decadeYears(it) }
+        }
+
+    /** Up to [limit] tracks from a decade (its first year, e.g. 1990), in random order. */
+    suspend fun getDecadeTracks(decade: Int, limit: Int): List<MediaItem> =
+        randomTracks(limit) { years = decadeYears(decade) }
 
     /** Up to [limit] tracks from the whole library, in random order. */
     suspend fun getRandomTracks(limit: Int): List<MediaItem> = randomTracks(limit) {}
@@ -619,6 +629,8 @@ class JellyfinMediaTree(
     private class TrackFilter {
         var artistIds: List<org.jellyfin.sdk.model.UUID>? = null
         var genreIds: List<org.jellyfin.sdk.model.UUID>? = null
+        /** Production years to include, e.g. a decade. */
+        var years: List<Int>? = null
     }
 
     // Off the main thread: the SDK reads response bodies on the caller's thread, and these can be
@@ -631,6 +643,7 @@ class JellyfinMediaTree(
             includeItemTypes = listOf(BaseItemKind.AUDIO),
             artistIds = f.artistIds,
             genreIds = f.genreIds,
+            years = f.years,
             sortBy = listOf(ItemSortBy.RANDOM),
             limit = limit,
             enableUserData = false,
