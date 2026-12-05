@@ -12,6 +12,8 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
@@ -57,7 +59,7 @@ class JellyfinMediaTree(
 
     private companion object {
         const val RECENT_TRACK_SCAN = 200
-        const val GENRE_SHUFFLE_LIMIT = 200
+        const val SHUFFLE_LIMIT = 200
 
         val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() }
 
@@ -98,7 +100,12 @@ class JellyfinMediaTree(
                     if (id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX)) {
                         itemFactory.letterFolder(id, id.substringAfter(':'))
                     } else if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
-                        itemFactory.genreShuffle(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+                        itemFactory.shuffle(id)
+                    } else if (id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX)) {
+                        itemFactory.shuffle(id)
+                    } else if (id.startsWith(GENRE_DECADE_PREFIX)) {
+                        val (_, decade) = genreDecadeOf(id, GENRE_DECADE_PREFIX)
+                        itemFactory.genreDecadeFolder(id, decade)
                     } else {
                         val response = api.userLibraryApi.getItem(id.toUUID())
                         itemFactory.create(response.content)
@@ -131,6 +138,10 @@ class JellyfinMediaTree(
                     getAlbumsByLetter(id.substringAfter(':'))
                 } else if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
                     getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+                } else if (id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX)) {
+                    getGenreDecadeShuffleTracks(id)
+                } else if (id.startsWith(GENRE_DECADE_PREFIX)) {
+                    getGenreDecadeChildren(id)
                 } else {
                     getItemChildren(id)
                 }
@@ -266,11 +277,24 @@ class JellyfinMediaTree(
                 sortBy = listOf(ItemSortBy.SORT_NAME)
             )
 
-            listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) + response.content.items.map {
-                val item = itemFactory.create(it)
-                mediaItems.put(item.mediaId, item)
-                item
-            }
+            // Decade tiles are only worth showing when the genre spans several decades.
+            val decades = response.content.items
+                .mapNotNull { it.productionYear }
+                .filter { it > 0 }
+                .map { it / 10 * 10 }
+                .distinct()
+                .sorted()
+                .takeIf { it.size >= 2 }
+                .orEmpty()
+            val albumGroup = if (decades.isEmpty()) null else context.getString(R.string.albums)
+
+            listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) +
+                    decades.map { getItem("$GENRE_DECADE_PREFIX$id:$it") } +
+                    response.content.items.map {
+                        val item = itemFactory.create(it, group = albumGroup)
+                        mediaItems.put(item.mediaId, item)
+                        item
+                    }
         }
 
     private suspend fun getGenreShuffleTracks(genreId: String): List<MediaItem> =
@@ -280,7 +304,57 @@ class JellyfinMediaTree(
                 recursive = true,
                 genreIds = listOf(genreId.toUUID()),
                 sortBy = listOf(ItemSortBy.RANDOM),
-                limit = GENRE_SHUFFLE_LIMIT
+                limit = SHUFFLE_LIMIT
+            )
+
+            response.content.items.map {
+                val item = itemFactory.create(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        }
+
+    private fun decadeYears(decade: Int) = (decade..decade + 9).toList()
+
+    /** Parses "<prefix><genreUuid>:<decade>" into the genre id and the decade. */
+    private fun genreDecadeOf(id: String, prefix: String): Pair<String, Int> {
+        val rest = id.removePrefix(prefix)
+        val decade = rest.substringAfterLast(':').toIntOrNull()
+        if (!rest.contains(':') || decade == null) {
+            throw IllegalArgumentException("Malformed genre decade id: $id")
+        }
+        return rest.substringBeforeLast(':') to decade
+    }
+
+    private suspend fun getGenreDecadeChildren(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val (genreId, decade) = genreDecadeOf(id, GENRE_DECADE_PREFIX)
+            val response = api.itemsApi.getItems(
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                years = decadeYears(decade),
+                sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME)
+            )
+
+            listOf(getItem(GENRE_DECADE_SHUFFLE_PREFIX + "$genreId:$decade")) +
+                    response.content.items.map {
+                        val item = itemFactory.create(it)
+                        mediaItems.put(item.mediaId, item)
+                        item
+                    }
+        }
+
+    private suspend fun getGenreDecadeShuffleTracks(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val (genreId, decade) = genreDecadeOf(id, GENRE_DECADE_SHUFFLE_PREFIX)
+            val response = api.itemsApi.getItems(
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                years = decadeYears(decade),
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = SHUFFLE_LIMIT
             )
 
             response.content.items.map {
