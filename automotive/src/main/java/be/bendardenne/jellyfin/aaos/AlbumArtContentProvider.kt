@@ -26,7 +26,19 @@ import java.util.concurrent.TimeUnit
 class AlbumArtContentProvider : ContentProvider() {
 
     // Lazy: providers are created before Application.onCreate, where Telemetry starts.
-    private val client by lazy { Telemetry.instrument(OkHttpClient.Builder()).build() }
+    // Connect/read timeouts must stay below the per-call timeout in download(). After a network
+    // change (e.g. the car's carrier IP changes) the pooled HTTP/2 connection can go silently
+    // dead. OkHttp only detects that when a *read* timeout fires (it then pings the connection
+    // and stops reusing it if the ping goes unanswered). A call timeout that fires first just
+    // cancels the call and leaves the dead connection in the pool, so every later download
+    // would hang on it.
+    private val client by lazy {
+        Telemetry.instrument(OkHttpClient.Builder())
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
 
     companion object {
         private val uriMap = ConcurrentHashMap<Uri, Uri>()
@@ -107,7 +119,12 @@ class AlbumArtContentProvider : ContentProvider() {
                 return
             } catch (e: IOException) {
                 Log.w(LOG_MARKER, "Download of $remoteUri failed (attempt $attempt): ${e.message}")
-                if (attempt == 1) Thread.sleep(1000)
+                if (attempt == 1) {
+                    // Wait out OkHttp's 1 s ping deadline so a dead connection is flagged
+                    // unhealthy. Then drop idle pooled connections so the retry opens a fresh one.
+                    Thread.sleep(1000)
+                    client.connectionPool.evictAll()
+                }
             } finally {
                 tmpFile.delete()
             }
