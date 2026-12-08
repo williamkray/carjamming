@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run an Android Automotive emulator in a container, throttled so the host stays usable.
 #   docker/emulator.sh              start headless in the background, wait for boot
-#   docker/emulator.sh --window     same, but show the emulator window (and play audio)
+#   docker/emulator.sh --window     same, but show the emulator window (audio out and microphone in)
 #   docker/emulator.sh --wipe       start with a factory-reset device (combinable)
+#   docker/emulator.sh --assistant  keep Google Assistant enabled, for voice tests (combinable)
 #   docker/emulator.sh --stop       stop it
 #   docker/emulator.sh --logs       follow the emulator's own output
 #
@@ -32,11 +33,12 @@ EMU_CORES="${EMU_CORES:-2}"
 EMU_RAM_MB="${EMU_RAM_MB:-3072}"
 SERIAL=emulator-5554
 
-WINDOW=0; WIPE=0
+WINDOW=0; WIPE=0; ASSISTANT=0
 for arg in "$@"; do
   case "$arg" in
     --window) WINDOW=1 ;;
     --wipe) WIPE=1 ;;
+    --assistant) ASSISTANT=1 ;;
     --stop) exec "$ENGINE" stop -t 20 "$NAME" ;;
     --logs) exec "$ENGINE" logs -f "$NAME" ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
@@ -71,6 +73,7 @@ if [ "$WINDOW" = 1 ]; then
   PULSE_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native"
   if [ -S "$PULSE_SOCK" ]; then
     DISPLAY_ARGS+=(-v "$PULSE_SOCK:/run/pulse/native" -e PULSE_SERVER=unix:/run/pulse/native)
+    EMU_ARGS+=(-allow-host-audio)   # microphone input, for voice tests
   else
     EMU_ARGS+=(-no-audio)
   fi
@@ -112,8 +115,9 @@ adb -s "$SERIAL" shell settings put global transition_animation_scale 0
 adb -s "$SERIAL" shell settings put global animator_duration_scale 0
 for pkg in $(adb -s "$SERIAL" shell pm list packages | tr -d '\r' | sed 's/^package://' |
              grep -E 'carassistant|googlequicksearchbox|hotword|com\.google\.android\.apps\.maps'); do
-  adb -s "$SERIAL" shell pm disable-user --user 0 "$pkg" >/dev/null 2>&1 || true
-  adb -s "$SERIAL" shell pm disable-user --user 10 "$pkg" >/dev/null 2>&1 || true
+  if [ "$ASSISTANT" = 1 ] && [[ "$pkg" == *carassistant* || "$pkg" == *googlequicksearchbox* ]]; then action=enable; else action=disable-user; fi
+  adb -s "$SERIAL" shell pm "$action" --user 0 "$pkg" >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell pm "$action" --user 10 "$pkg" >/dev/null 2>&1 || true
 done
 
 echo "ready: $SERIAL (limits: ${EMU_CPUS} CPUs, ${EMU_MEM}; docker/emulator.sh --stop to stop)"
