@@ -40,7 +40,7 @@ object Telemetry {
                 .trackBackgroundEvents(true)
                 .trackNonFatalAnrs(true)
                 // Never record credentials that end up in request URLs (QuickConnect secrets,
-                // api keys in stream URLs).
+                // api keys in stream URLs, Subsonic auth parameters).
                 .setResourceEventMapper { it.apply { resource.url = redact(resource.url) } }
                 .setErrorEventMapper {
                     it.apply {
@@ -70,8 +70,9 @@ object Telemetry {
         if (enabled) GlobalRumMonitor.get().addError(message, RumErrorSource.SOURCE, throwable, attributes)
     }
 
+    // Parameter names (not substrings) in URLs: Jellyfin tokens plus Subsonic's u, p, t, s.
     private val sensitiveParam = Regex(
-        """(?i)([?&](?:secret|api_?key|(?:access_?)?token|pw|password)=)[^&\s]*"""
+        """(?i)([?&](?:secret|api_?key|(?:access_?)?token|pw|password|t|s|p|u)=)[^&\s]*"""
     )
 
     internal fun redact(text: String) = sensitiveParam.replace(text, "$1[redacted]")
