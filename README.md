@@ -2,7 +2,7 @@
 
 ![CarJamming browsing a music library](assets/carjamming/play/screenshots/2-album.png)
 
-CarJamming is a music player for [Jellyfin](https://jellyfin.org) servers, built for cars with
+CarJamming is a music player for [Jellyfin](https://jellyfin.org) or Subsonic servers, built for cars with
 Android Automotive OS (Google built-in). Sign in to your own server and browse, play and shuffle
 your library from the car's screen.
 
@@ -26,7 +26,7 @@ to behave on a Volvo V60, most of which are intended for upstream.
 ## Requirements
 
 - A car with Android Automotive OS and Google Play.
-- A Jellyfin server reachable from the car (over the internet, e.g. via a reverse proxy).
+- A Jellyfin or Subsonic server reachable from the car (over the internet, e.g. via a reverse proxy).
 
 ## Building
 
@@ -35,7 +35,7 @@ See [RELEASING.md](RELEASING.md). Builds and the Android Automotive emulator run
 
 ## Privacy
 
-CarJamming only talks to the Jellyfin server you sign in to. See [PRIVACY.md](PRIVACY.md).
+CarJamming only talks to the Jellyfin or Subsonic server you sign in to. See [PRIVACY.md](PRIVACY.md).
 
 ## Credits
 

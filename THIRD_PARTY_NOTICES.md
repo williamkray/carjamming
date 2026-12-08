@@ -8,6 +8,8 @@ Dardenne (GPL-2.0) and includes the following open-source components:
 | [Shark Marmalade](https://github.com/bendardenne/sharkmarmalade) | GPL-2.0 |
 | [Jellyfin Kotlin SDK](https://github.com/jellyfin/jellyfin-sdk-kotlin) | LGPL-3.0 |
 | [AndroidX](https://developer.android.com/jetpack/androidx) (Media3, Car, Core, Preference, Lifecycle, …) | Apache-2.0 |
+| [subsonic-client](https://github.com/zt64/subsonic-kotlin) (Subsonic API client) | MIT |
+| [Ktor](https://ktor.io) client | Apache-2.0 |
 | [OkHttp](https://square.github.io/okhttp/) / Okio | Apache-2.0 |
 | [Dagger / Hilt](https://dagger.dev) | Apache-2.0 |
 | [Kotlin](https://kotlinlang.org) standard library, kotlinx.coroutines, kotlinx.serialization | Apache-2.0 |
