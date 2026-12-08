@@ -2,6 +2,7 @@ package be.bendardenne.jellyfin.aaos.api
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Rating
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ class ResilientMediaTreeTest {
         override suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long) {}
         override fun evictCache() {}
         override fun onLogin() {}
+        override fun voiceSearchBackend(): VoiceSearchBackend = throw UnsupportedOperationException()
     }
 
     private val unreachable: () -> List<MediaItem> = { throw ConnectException("unreachable") }

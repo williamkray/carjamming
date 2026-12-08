@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Rating
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.delay
@@ -31,6 +32,8 @@ class ResilientMediaTree(
 
     /** Returns and clears the ids of lists that failed to load. */
     fun takeFailedIds(): Set<String> = failedIds.toSet().also { failedIds.removeAll(it) }
+
+    override fun voiceSearchBackend(): VoiceSearchBackend = tree().voiceSearchBackend()
 
     override suspend fun getItem(id: String): MediaItem = retrying { tree().getItem(id) }
 

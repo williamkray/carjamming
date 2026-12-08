@@ -31,6 +31,7 @@ import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import dev.zt64.subsonic.api.model.Album
@@ -590,6 +591,11 @@ class SubsonicTree(
             Log.e(LOG_MARKER, "Playback stop scrobble failed", e)
         }
     }
+
+    override fun voiceSearchBackend(): VoiceSearchBackend =
+        SubsonicVoiceBackend(api) { song, parent ->
+            createSongItem(song, parent = parent).also { mediaItems.put(it.mediaId, it) }
+        }
 
     private fun createArtistItem(artist: Artist, group: String? = null): MediaItem {
         val artCover = artist.coverArtId ?: artist.artistImageUrl
