@@ -27,12 +27,15 @@ import java.util.concurrent.TimeUnit
 class AlbumArtContentProvider : ContentProvider() {
 
     // A read timeout is what makes OkHttp check a pooled connection is still alive.
-    private val client = OkHttpClient.Builder()
-        .addInterceptor(UserAgentInterceptor)
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .writeTimeout(4, TimeUnit.SECONDS)
-        .build()
+    // Lazy: providers are created before Application.onCreate, where Telemetry starts.
+    private val client by lazy {
+        Telemetry.instrument(OkHttpClient.Builder())
+            .addInterceptor(UserAgentInterceptor)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
 
     companion object {
         private val uriMap = ConcurrentHashMap<Uri, Uri>()
