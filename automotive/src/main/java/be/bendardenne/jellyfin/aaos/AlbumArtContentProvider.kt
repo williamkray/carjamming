@@ -57,7 +57,7 @@ class AlbumArtContentProvider : ContentProvider() {
             val path = md5(cacheKey)
             val contentUri = Uri.Builder()
                 .scheme(ContentResolver.SCHEME_CONTENT)
-                .authority("be.bendardenne.jellyfin.aaos")
+                .authority(BuildConfig.APPLICATION_ID)
                 .path(path)
                 .build()
             uriMap[contentUri] = uri

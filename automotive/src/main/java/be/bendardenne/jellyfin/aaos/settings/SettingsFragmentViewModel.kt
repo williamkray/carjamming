@@ -37,10 +37,10 @@ class SettingsFragmentViewModel
 
     fun versionString(): CharSequence = when (serverType()) {
         ServerType.JELLYFIN ->
-            "SharkMarmalade: ${jellyfin.clientInfo?.version}, Jellyfin API: ${Jellyfin.apiVersion}"
+            "${jellyfin.clientInfo?.name}: ${jellyfin.clientInfo?.version}, Jellyfin API: ${Jellyfin.apiVersion}"
 
         ServerType.SUBSONIC ->
-            "SharkMarmalade: ${jellyfin.clientInfo?.version}"
+            "${jellyfin.clientInfo?.name}: ${jellyfin.clientInfo?.version}"
     }
 
     fun sendLogs() {
