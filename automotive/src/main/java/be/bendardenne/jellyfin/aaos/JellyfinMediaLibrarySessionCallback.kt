@@ -239,8 +239,15 @@ class JellyfinMediaLibrarySessionCallback(
     }
 
     private suspend fun browseChildren(id: String): List<MediaItem> {
-        val type = mediaTree.getItem(id).mediaMetadata.mediaType
         val children = mediaTree.getChildren(id)
+        // Offline, the list itself may be unavailable: show its cached tracks as plain rows.
+        val type = try {
+            mediaTree.getItem(id).mediaMetadata.mediaType
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return children
+        }
         if (type != MediaMetadata.MEDIA_TYPE_ALBUM && type != MediaMetadata.MEDIA_TYPE_PLAYLIST) {
             return children
         }
