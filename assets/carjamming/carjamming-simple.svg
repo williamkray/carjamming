@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">CarJamming faceted jam jar</title>
+  <g fill="#000000">
+    <path d="M132 68h248a26 26 0 0 1 26 26v24a14 14 0 0 1-14 14H120a14 14 0 0 1-14-14V94a26 26 0 0 1 26-26z"/>
+    <path fill-rule="evenodd" d="M130 144h252l21 27a42 42 0 0 1 9 26v187a30 30 0 0 1-12 24l-58 43a31 31 0 0 1-18 6H188a31 31 0 0 1-18-6l-58-43a30 30 0 0 1-12-24V197a42 42 0 0 1 9-26zm90 86v117l105-58.5zM134 196v183l29 22V215zm244 0-29 19v186l29-22z"/>
+  </g>
+</svg>

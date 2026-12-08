@@ -81,7 +81,6 @@
             android:summary="@string/logout_summary" />
     </PreferenceCategory>
 
-
     <PreferenceCategory android:title="@string/about">
         <Preference
             android:key="upload_logs"
@@ -89,5 +88,10 @@
         <Preference
             android:key="version"
             android:title="@string/app_version" />
+        <Preference
+            android:key="credits"
+            android:selectable="false"
+            android:title="@string/credits"
+            android:summary="@string/credits_summary" />
     </PreferenceCategory>
 </PreferenceScreen>
