@@ -84,7 +84,7 @@ class MediaItemFactory(private val context: Context) {
             .setTitle(context.getString(if (shuffle) R.string.shuffle_all else R.string.play_all))
             .setIsBrowsable(false)
             .setIsPlayable(true)
-            .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
+            .setArtworkUri("android.resource://${BuildConfig.APPLICATION_ID}/drawable/$icon".toUri())
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
 
@@ -190,7 +190,7 @@ class MediaItemFactory(private val context: Context) {
             .setMediaType(mediaType)
 
         if (icon != null) {
-            metadata.setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
+            metadata.setArtworkUri("android.resource://${BuildConfig.APPLICATION_ID}/drawable/$icon".toUri())
         }
 
         return MediaItem.Builder()
@@ -234,7 +234,7 @@ class MediaItemFactory(private val context: Context) {
             .setTitle("Shuffle")
             .setIsBrowsable(false)
             .setIsPlayable(true)
-            .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/shuffle".toUri())
+            .setArtworkUri("android.resource://${BuildConfig.APPLICATION_ID}/drawable/shuffle".toUri())
             // A playlist, so playing it plays its children.
             .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
             .build()
