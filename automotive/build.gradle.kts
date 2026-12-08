@@ -25,10 +25,9 @@ android {
         applicationId = "org.jobmachine.carjamming"
         minSdk = 29
         targetSdk = 36
-        // Bump for every Play upload; the version name shows it (e.g. 1.0.7) so the installed
-        // build is visible in Settings.
-        versionCode = 15
-        versionName = "1.0.$versionCode"
+        // Bump versionCode for every Play upload, and versionName with it; Settings shows the name.
+        versionCode = 17
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
