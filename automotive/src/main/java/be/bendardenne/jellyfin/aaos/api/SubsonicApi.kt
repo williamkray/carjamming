@@ -1,5 +1,6 @@
 package be.bendardenne.jellyfin.aaos.api
 
+import be.bendardenne.jellyfin.aaos.Telemetry
 import be.bendardenne.jellyfin.aaos.UserAgentInterceptor
 import dev.zt64.subsonic.api.model.SubsonicErrorCode
 import dev.zt64.subsonic.api.model.SubsonicException
@@ -66,6 +67,7 @@ fun createSubsonicApi(
         engine = OkHttp.create {
             addInterceptor(UserAgentInterceptor)
             addInterceptor(UnsupportedFieldsInterceptor)
+            config { Telemetry.instrument(this) }
         },
         clientConfig = clientConfig
     )

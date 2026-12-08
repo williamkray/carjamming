@@ -47,17 +47,22 @@ import be.bendardenne.jellyfin.aaos.voice.VoiceOutcome
 import be.bendardenne.jellyfin.aaos.voice.VoiceResult
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearch
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.FutureCallback
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import dev.zt64.subsonic.api.model.SubsonicErrorCode
 import dev.zt64.subsonic.api.model.SubsonicException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import kotlin.collections.listOf
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 
 @OptIn(UnstableApi::class)
@@ -199,7 +204,7 @@ class JellyfinMediaLibrarySessionCallback(
 
         // Legacy browsers (e.g. Media Center) block the main thread until this future completes,
         // so it must not resume on Dispatchers.Main or it deadlocks.
-        return SuspendToFutureAdapter.launchFuture(Dispatchers.IO) {
+        return reported("onGetLibraryRoot", Dispatchers.IO) {
             LibraryResult.ofItem(
                 mediaTree.getItem(ROOT_ID),
                 params
@@ -229,7 +234,7 @@ class JellyfinMediaLibrarySessionCallback(
             )
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetChildren $parentId") {
             val children = browseChildren(parentId)
             LibraryResult.ofItemList(
                 if (parentId == ROOT_ID) children.take(rootChildrenLimit) else children,
@@ -278,7 +283,7 @@ class JellyfinMediaLibrarySessionCallback(
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
         Log.i(LOG_MARKER, "onGetItem $mediaId")
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetItem") {
             LibraryResult.ofItem(
                 parsePlayAll(mediaId)?.let { itemFactory.playAllRow(it) }
                     ?: parseInList(mediaId)?.let {
@@ -296,7 +301,7 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
         Log.i(LOG_MARKER, "onAddMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture { resolveMediaItems(mediaItems) }
+        return reported("onAddMediaItems") { resolveMediaItems(mediaItems) }
     }
 
     override fun onSetMediaItems(
@@ -313,7 +318,7 @@ class JellyfinMediaLibrarySessionCallback(
                 playFromVoice(mediaSession, it) ?: throw IllegalStateException("Resumed the current queue")
             }
         }
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSetMediaItems") {
             val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
             if (playAll != null) {
                 val tracks = resolveMediaItems(mediaTree.getChildren(playAll.parentId))
@@ -324,7 +329,7 @@ class JellyfinMediaLibrarySessionCallback(
                 savePlaylist(tracks)
                 // INDEX_UNSET starts at the first track of the shuffled order.
                 val start = if (playAll.shuffle) C.INDEX_UNSET else 0
-                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
+                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
             }
 
             // A tapped track row queues its whole list.
@@ -340,7 +345,7 @@ class JellyfinMediaLibrarySessionCallback(
                 }
                 check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
                 savePlaylist(tracks)
-                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
+                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
             }
 
             if (isSingleItemWithParent(mediaItems)) {
@@ -353,7 +358,7 @@ class JellyfinMediaLibrarySessionCallback(
                     startPositionMs
                 )
                 savePlaylist(resolvedItems)
-                return@launchFuture mediaItemsWithStartPosition
+                return@reported mediaItemsWithStartPosition
             }
 
             val resolvedItems = resolveMediaItems(mediaItems)
@@ -410,6 +415,7 @@ class JellyfinMediaLibrarySessionCallback(
             throw e
         } catch (e: Exception) {
             Log.e(LOG_MARKER, "Voice search for '$query' failed", e)
+            Telemetry.error("Voice search failed", e)
             if (isAuthError(e)) {
                 signInError()
             } else {
@@ -533,7 +539,7 @@ class JellyfinMediaLibrarySessionCallback(
         query: String,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<Void>> {
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSearch") {
             val results = mediaTree.search(query).size
             session.notifySearchResultChanged(browser, query, results, params)
             LibraryResult.ofVoid(params)
@@ -548,7 +554,7 @@ class JellyfinMediaLibrarySessionCallback(
         pageSize: Int,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onGetSearchResult") {
             val results = mediaTree.search(query)
             LibraryResult.ofItemList(results, params)
         }
@@ -559,7 +565,7 @@ class JellyfinMediaLibrarySessionCallback(
         controller: MediaSession.ControllerInfo,
         isForPlayback: Boolean
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onPlaybackResumption") {
             val queue = savedQueue()
             val player = mediaSession.player as ExoPlayer
             if (isForPlayback && queue.mediaItems.isNotEmpty()) {
@@ -678,9 +684,30 @@ class JellyfinMediaLibrarySessionCallback(
             session.player.replaceMediaItem(session.player.currentMediaItemIndex, mediaItem)
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return reported("onSetRating") {
             mediaTree.setRating(parseInList(mediaId)?.trackId ?: mediaId, rating)
             SessionResult(SessionResult.RESULT_SUCCESS)
         }
     }
+
+    /** Like launchFuture, but logs and reports failures (the host only shows "Something went wrong"). */
+    private fun <T> reported(
+        what: String,
+        context: CoroutineContext = EmptyCoroutineContext,
+        block: suspend CoroutineScope.() -> T,
+    ): ListenableFuture<T> =
+        SuspendToFutureAdapter.launchFuture(context, block = block).also { future ->
+            Futures.addCallback(future, object : FutureCallback<T> {
+                override fun onSuccess(result: T) {
+                    if (result is LibraryResult<*> && result.resultCode != LibraryResult.RESULT_SUCCESS) {
+                        Telemetry.error("$what returned ${result.resultCode}: ${result.sessionError?.message}", null)
+                    }
+                }
+
+                override fun onFailure(t: Throwable) {
+                    Log.e(LOG_MARKER, "$what failed", t)
+                    Telemetry.error("$what failed", t)
+                }
+            }, MoreExecutors.directExecutor())
+        }
 }

@@ -23,7 +23,7 @@ class JellyfinHiltModule {
         val version =
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
         val httpFactory = OkHttpFactory(
-            OkHttpClient.Builder().addInterceptor(UserAgentInterceptor).build()
+            Telemetry.instrument(OkHttpClient.Builder()).addInterceptor(UserAgentInterceptor).build()
         )
 
         return createJellyfin {
