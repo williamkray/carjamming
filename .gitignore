@@ -34,3 +34,6 @@ google-services.json
 
 # CarJamming release signing
 keystore.properties
+
+# Datadog RUM credentials (see RELEASING.md)
+datadog.properties
