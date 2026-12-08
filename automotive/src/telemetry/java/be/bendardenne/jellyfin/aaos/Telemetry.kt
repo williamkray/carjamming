@@ -26,7 +26,7 @@ object Telemetry {
     fun init(app: Application) {
         if (!enabled) return
         val config = Configuration.Builder(BuildConfig.DD_CLIENT_TOKEN, "car", service = "carjamming")
-            .useSite(DatadogSite.valueOf(BuildConfig.DD_SITE))
+            .useSite(runCatching { DatadogSite.valueOf(BuildConfig.DD_SITE) }.getOrDefault(DatadogSite.US1))
             .apply {
                 if (BuildConfig.DD_REMOTE_CONFIG_ID.isNotEmpty()) {
                     setRemoteConfigurationId(BuildConfig.DD_REMOTE_CONFIG_ID)
@@ -45,6 +45,12 @@ object Telemetry {
                 .setErrorEventMapper {
                     it.apply {
                         error.message = redact(error.message)
+                        // RUM builds the stack and causes from the throwable, URLs included.
+                        error.stack = error.stack?.let(::redact)
+                        error.causes?.forEach { c ->
+                            c.message = redact(c.message)
+                            c.stack = c.stack?.let(::redact)
+                        }
                         error.resource?.let { r -> r.url = redact(r.url) }
                     }
                 }
