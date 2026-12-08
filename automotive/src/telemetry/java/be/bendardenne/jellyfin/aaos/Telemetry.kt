@@ -47,6 +47,7 @@ object Telemetry {
                         error.message = redact(error.message)
                         // RUM builds the stack and causes from the throwable, URLs included.
                         error.stack = error.stack?.let(::redact)
+                        error.handlingStack = error.handlingStack?.let(::redact)
                         error.causes?.forEach { c ->
                             c.message = redact(c.message)
                             c.stack = c.stack?.let(::redact)
