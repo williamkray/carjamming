@@ -10,7 +10,8 @@ CarJamming is this fork's app on Google Play. Upstream is Shark Marmalade.
 | `telemetry` | `org.jobmachine.carjamming.testing` ("CarJamming Testing") | Datadog RUM | separate Play app, internal testing only |
 
 They're separate Play apps, so the public app's data-safety answer can be "no data collected".
-The telemetry flavor exists only on the `feat/datadog-rum` / `dev` branches.
+The telemetry flavor exists only on the `feat/datadog-rum-2` branch (merged into the integration branch).
+It streams through OkHttp (`OkHttpDataSource`), not the public build's `DefaultHttpDataSource`, so streaming behaviour can differ slightly between the two apps.
 
 ## Build
 

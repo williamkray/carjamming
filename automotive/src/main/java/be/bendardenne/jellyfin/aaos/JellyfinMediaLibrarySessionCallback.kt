@@ -712,6 +712,7 @@ class JellyfinMediaLibrarySessionCallback(
                 }
 
                 override fun onFailure(t: Throwable) {
+                    if (t is CancellationException) return // the host gave up
                     Log.e(LOG_MARKER, "$what failed", t)
                     Telemetry.error("$what failed", t)
                 }

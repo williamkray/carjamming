@@ -31,6 +31,16 @@ class TelemetryRedactTest {
     }
 
     @Test
+    fun redactsUrlsInKtorTimeoutMessages() {
+        assertEquals(
+            "Request timeout has expired [url=https://h/rest/getAlbum?u=[redacted]&t=[redacted]&s=[redacted]&v=1.16.1, request_timeout=10000 ms]",
+            Telemetry.redact(
+                "Request timeout has expired [url=https://h/rest/getAlbum?u=x&t=abc&s=def&v=1.16.1, request_timeout=10000 ms]"
+            )
+        )
+    }
+
+    @Test
     fun leavesOtherParametersAlone() {
         val url = "https://h/rest/getAlbumList2?type=newest&list=1&format=json&size=5&test=1&id=al-1"
         assertEquals(url, Telemetry.redact(url))

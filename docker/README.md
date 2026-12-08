@@ -4,13 +4,13 @@ Build without installing a JDK or Android SDK on the host. Requires Docker (or P
 set `CONTAINER_ENGINE=podman` to force it).
 
 ```sh
-docker/build.sh                                  # ./gradlew :automotive:assembleDebug
-docker/build.sh :automotive:lintDebug :automotive:testDebugUnitTest
+docker/build.sh                                  # ./gradlew :automotive:assemblePublicDebug
+docker/build.sh :automotive:lintPublicDebug :automotive:testPublicDebugUnitTest
 docker/build.sh --shell                          # shell inside the build container
 ```
 
-- Debug APK: `automotive/build/outputs/apk/debug/automotive-debug.apk`
-- Lint report: `automotive/build/reports/lint-results-debug.html`
+- Debug APK: `automotive/build/outputs/apk/public/debug/automotive-public-debug.apk`
+- Lint report: `automotive/build/reports/lint-results-publicDebug.html`
 - The image (`sharkmarmalade-build`) is rebuilt automatically when `docker/Dockerfile` changes.
 - Gradle's cache and the debug signing key (`android/debug.keystore`) live in
   `~/.cache/sharkmarmalade/gradle`; delete it (and
@@ -28,7 +28,7 @@ Gradle 9.9.3 by SHA-256.
 docker/emulator.sh                 # Android Automotive (API 34) emulator, headless, in the background
 docker/emulator.sh --window        # same, with its window and audio on the host
 docker/emulator.sh --stop
-adb install -r automotive/build/outputs/apk/debug/automotive-debug.apk
+adb install -r automotive/build/outputs/apk/public/debug/automotive-public-debug.apk
 adb shell am force-stop com.android.car.media   # after every install, or Car Media shows "Loading content..." forever
 ```
 

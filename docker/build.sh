@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Gradle inside the build container. Usage:
-#   docker/build.sh                       -> ./gradlew :automotive:assembleDebug
+#   docker/build.sh                       -> ./gradlew :automotive:assemblePublicDebug
 #   docker/build.sh lint testDebugUnitTest
 #   docker/build.sh --shell               -> interactive shell in the container
 # Gradle's caches live in ~/.cache/sharkmarmalade (delete it to reclaim disk).
@@ -49,5 +49,5 @@ if [ ! -x "$REPO_ROOT/gradlew" ]; then
   exit 1
 fi
 
-[ $# -eq 0 ] && set -- :automotive:assembleDebug
+[ $# -eq 0 ] && set -- :automotive:assemblePublicDebug
 exec "${RUN[@]}" ./gradlew --no-daemon "$@"
