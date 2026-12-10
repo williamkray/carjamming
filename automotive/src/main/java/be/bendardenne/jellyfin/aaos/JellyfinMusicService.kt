@@ -63,6 +63,7 @@ class JellyfinMusicService : MediaLibraryService() {
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
+                callback.applyControls(mediaLibrarySession)
             }
             reporter.onEvents(player, events)
         }

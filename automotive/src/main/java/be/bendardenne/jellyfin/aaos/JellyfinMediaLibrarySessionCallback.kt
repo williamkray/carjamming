@@ -5,12 +5,15 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -62,6 +65,8 @@ class JellyfinMediaLibrarySessionCallback(
         const val LOGOUT_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.LOGOUT"
         const val REPEAT_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.REPEAT"
         const val SHUFFLE_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SHUFFLE"
+        const val SKIP_BACK_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_BACK"
+        const val SKIP_FORWARD_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_FORWARD"
 
         const val PLAYLIST_IDS_PREF = "playlistIds"
         const val PLAYLIST_INDEX_PREF = "playlistIndex"
@@ -115,19 +120,78 @@ class JellyfinMediaLibrarySessionCallback(
         controller: MediaSession.ControllerInfo
     ): ConnectionResult {
         Log.i(LOG_MARKER, "onConnect")
-        val resultBuilder = ConnectionResult.AcceptedResultBuilder(session, controller)
+        return connectionResult(session, controller)
+    }
 
-        val sessionCommands = resultBuilder.build().availableSessionCommands
+    private fun connectionResult(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo
+    ): ConnectionResult {
+        val resultBuilder = ConnectionResult.AcceptedResultBuilder(session, controller)
+        val defaults = resultBuilder.build()
+
+        val sessionCommands = defaults.availableSessionCommands
             .buildUpon()
             .add(SessionCommand(LOGIN_COMMAND, Bundle()))
             .add(SessionCommand(LOGOUT_COMMAND, Bundle()))
             .add(SessionCommand(REPEAT_COMMAND, Bundle()))
             .add(SessionCommand(SHUFFLE_COMMAND, Bundle()))
+            .add(SessionCommand(SKIP_BACK_COMMAND, Bundle()))
+            .add(SessionCommand(SKIP_FORWARD_COMMAND, Bundle()))
             .build()
 
+        var playerCommands = defaults.availablePlayerCommands
+        if (Resumable.isResumable(session.player.currentMediaItem)) {
+            playerCommands = playerCommands.buildUpon()
+                .removeAll(*SpokenControls.REMOVED_PLAYER_COMMANDS)
+                .build()
+        }
+
         resultBuilder.setAvailableSessionCommands(sessionCommands)
+        resultBuilder.setAvailablePlayerCommands(playerCommands)
         return resultBuilder.build()
     }
+
+    /** Switches previous/next to −15 s / +30 s and back, depending on the current item. */
+    fun applyControls(session: MediaSession) {
+        // Includes the media notification controller, which the platform session mirrors.
+        session.connectedControllers.forEach {
+            val result = connectionResult(session, it)
+            session.setAvailableCommands(
+                it,
+                result.availableSessionCommands,
+                result.availablePlayerCommands
+            )
+        }
+        session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
+    }
+
+    override fun onMediaButtonEvent(
+        session: MediaSession,
+        controllerInfo: MediaSession.ControllerInfo,
+        intent: Intent
+    ): Boolean {
+        val event =
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+        if (event == null || !Resumable.isResumable(session.player.currentMediaItem)) {
+            return super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+
+        val skip: (Player) -> Unit = when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> ::skipBack
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> ::skipForward
+            else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            skip(session.player)
+        }
+        return true
+    }
+
+    private fun skipBack(player: Player) = player.seekTo(SpokenControls.back(player.currentPosition))
+
+    private fun skipForward(player: Player) =
+        player.seekTo(SpokenControls.forward(player.currentPosition, player.duration))
 
     override fun onSubscribe(
         session: MediaLibraryService.MediaLibrarySession,
@@ -438,6 +502,16 @@ class JellyfinMediaLibrarySessionCallback(
             SHUFFLE_COMMAND -> {
                 session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
                 session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            SKIP_BACK_COMMAND -> {
+                skipBack(session.player)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            SKIP_FORWARD_COMMAND -> {
+                skipForward(session.player)
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
         }
