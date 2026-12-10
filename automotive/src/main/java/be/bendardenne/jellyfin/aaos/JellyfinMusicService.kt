@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -42,7 +44,8 @@ class JellyfinMusicService : MediaLibraryService() {
     private lateinit var callback: JellyfinMediaLibrarySessionCallback
 
     private val handler: Handler = Handler(Looper.getMainLooper())
-    private val reporter = PlaybackReporter { mediaTreeFactory.getTree() }
+    val resumePositions = ResumePositions()
+    private val reporter = PlaybackReporter(resumePositions) { mediaTreeFactory.getTree() }
 
     private lateinit var playbackPoll: Runnable;
 
@@ -59,11 +62,30 @@ class JellyfinMusicService : MediaLibraryService() {
             reporter.onEvents(player, events)
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem == null || (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                        reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+            ) return
+            val start = ResumePolicy.startPositionMs(mediaItem, C.TIME_UNSET, resumePositions)
+            if (start != C.TIME_UNSET) {
+                mediaLibrarySession.player.seekTo(start)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                mediaLibrarySession.player.currentMediaItem?.let(::resetIfResumable)
+            }
+        }
+
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                oldPosition.mediaItem?.let(::resetIfResumable)
+            }
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 reporter.onSeek()
             }
@@ -109,6 +131,12 @@ class JellyfinMusicService : MediaLibraryService() {
         }
     }
 
+    private fun resetIfResumable(item: MediaItem) {
+        if (Resumable.isResumable(item)) {
+            resumePositions.record(item.mediaId, 0, null)
+        }
+    }
+
     private fun pollForPlaybackStatus(player: ExoPlayer) {
         // Repeatedly poll the player for current elapsed playback time
         // We need this to report elapsed time on playback stop, which is needed for scrobbling.
@@ -116,6 +144,11 @@ class JellyfinMusicService : MediaLibraryService() {
             reporter.onTick(player)
 
             if (player.isPlaying) {
+                if (!reporter.isSuppressed) {
+                    player.currentMediaItem?.takeIf(Resumable::isResumable)?.let {
+                        resumePositions.record(it.mediaId, player.currentPosition, it.mediaMetadata.durationMs)
+                    }
+                }
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
                     putLong(PLAYLIST_TRACK_POSITION_MS_PREF, player.currentPosition)
                 }
