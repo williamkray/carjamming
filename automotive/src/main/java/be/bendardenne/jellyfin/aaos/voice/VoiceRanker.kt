@@ -88,7 +88,7 @@ object VoiceRanker {
             VoiceFocus.TRACK -> VoicePlan.Track(chosen.id, chosen.albumId, request.shuffle)
             VoiceFocus.GENRE -> VoicePlan.Genre(chosen.id, request.decade)
             VoiceFocus.SPOKEN -> VoicePlan.Spoken(chosen.libraryId!!, chosen.id, request.spokenMode, request.latest)
-            VoiceFocus.ANY, VoiceFocus.FAVOURITES -> return null
+            VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.CONTINUE -> return null
         }
         return RankedPlan(plan, best, coverage)
     }

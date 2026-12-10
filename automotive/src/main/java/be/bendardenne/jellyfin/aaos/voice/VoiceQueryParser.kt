@@ -4,7 +4,7 @@ import android.provider.MediaStore
 import be.bendardenne.jellyfin.aaos.LibraryMode
 
 /** What kind of library item a voice request asks for; ANY when it doesn't say. */
-enum class VoiceFocus { ANY, PLAYLIST, ARTIST, ALBUM, TRACK, GENRE, FAVOURITES, SPOKEN }
+enum class VoiceFocus { ANY, PLAYLIST, ARTIST, ALBUM, TRACK, GENRE, FAVOURITES, SPOKEN, CONTINUE }
 
 /** One reading of a voice request; a blank [name] means no particular item. */
 data class VoiceRequest(
@@ -63,6 +63,17 @@ object VoiceQueryParser {
             Regex("""^(?:the\s+)?(?:audio\s?book\s+(?:called\s+|named\s+)?|book\s+(?:called|named)\s+)(.+)$"""),
             LibraryMode.ORDERED, false,
         ),
+    )
+
+    // "Resume X" is X, which resumes anyway.
+    private val RESUME = Regex("""^(?:resume|continue)(?:\s+(?:listening|playing))?(?:\s+to)?\s+(?:my\s+)?(.+)$""")
+
+    private val CONTINUE = listOf(
+        Regex(
+            """^(?:resume|continue)(?:\s+(?:listening|playing))?(?:\s+(?:to\s+)?(my|the))?""" +
+                    """(?:\s+(audio\s?book|book|podcast|episode)s?)?$"""
+        ),
+        Regex("""^(?:(my|the)\s+)?(audio\s?book|book|podcast)s?$"""),
     )
 
     private val FAVOURITES = Regex(
@@ -179,6 +190,20 @@ object VoiceQueryParser {
         }
         if (stripped in GENERIC) stripped = ""
 
+        CONTINUE.firstNotNullOfOrNull { it.matchEntire(stripped) }?.let { m ->
+            val kind = m.groupValues[2]
+            // Bare "resume": whatever was playing, music or spoken.
+            if (kind.isEmpty() && m.groupValues[1].isEmpty()) {
+                return listOf(VoiceRequest("", VoiceFocus.ANY, shuffle = shuffle))
+            }
+            val hint = when {
+                kind.isEmpty() -> null
+                kind.contains("book") -> LibraryMode.ORDERED
+                else -> LibraryMode.NEWEST
+            }
+            return listOf(VoiceRequest(stripped, VoiceFocus.CONTINUE, spokenMode = hint))
+        }
+
         val focus = parseFocus(focusExtra)
         val hint = spokenHint(focusExtra)
         val result = mutableListOf<VoiceRequest>()
@@ -213,14 +238,21 @@ object VoiceQueryParser {
         hint: LibraryMode?,
     ): List<VoiceRequest> {
         val result = mutableListOf<VoiceRequest>()
-        val spoken = SPOKEN_PATTERNS.takeIf { focus == VoiceFocus.ANY || focus == VoiceFocus.SPOKEN }
-            ?.firstNotNullOfOrNull { (pattern, mode, latest) ->
-                pattern.matchEntire(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-                    ?.let { VoiceRequest(it, VoiceFocus.SPOKEN, shuffle = shuffle, spokenMode = mode, latest = latest) }
-            }
+        val resumed = RESUME.matchEntire(text)?.groupValues?.get(1)
+        val spoken = when {
+            focus != VoiceFocus.ANY && focus != VoiceFocus.SPOKEN -> null
+            resumed != null ->
+                spokenReading(resumed, shuffle) ?: VoiceRequest(resumed, VoiceFocus.SPOKEN, shuffle = shuffle)
+            else -> spokenReading(text, shuffle)
+        }
         if (spoken != null) {
             result += splitByArtist(spoken)
             result += spoken
+        }
+        if (resumed != null && spoken != null) {
+            val any = VoiceRequest(resumed, shuffle = shuffle)
+            result += splitByArtist(any)
+            result += any
         }
         for ((pattern, patternFocus) in FOCUS_PATTERNS) {
             if (focus != VoiceFocus.ANY && patternFocus != VoiceFocus.ANY && focus != patternFocus) continue
@@ -240,6 +272,12 @@ object VoiceQueryParser {
         if (focus != VoiceFocus.ANY) result += literal.copy(focus = VoiceFocus.ANY, spokenMode = null)
         return result
     }
+
+    private fun spokenReading(text: String, shuffle: Boolean): VoiceRequest? =
+        SPOKEN_PATTERNS.firstNotNullOfOrNull { (pattern, mode, latest) ->
+            pattern.matchEntire(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { VoiceRequest(it, VoiceFocus.SPOKEN, shuffle = shuffle, spokenMode = mode, latest = latest) }
+        }
 
     /** "X by Y" readings, split at the first and the last " by ". */
     private fun splitByArtist(request: VoiceRequest): List<VoiceRequest> {
@@ -284,7 +322,7 @@ object VoiceQueryParser {
             VoiceFocus.ANY -> listOf(
                 VoiceFocus.PLAYLIST, VoiceFocus.TRACK, VoiceFocus.ALBUM, VoiceFocus.ARTIST, VoiceFocus.GENRE
             ).firstNotNullOfOrNull { structuredRequest(it, artist, album, title, playlist, genre) }
-            VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN -> null
+            VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN, VoiceFocus.CONTINUE -> null
         }
     }
 

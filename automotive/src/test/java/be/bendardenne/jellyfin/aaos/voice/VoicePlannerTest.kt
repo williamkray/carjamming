@@ -44,6 +44,7 @@ class VoicePlannerTest {
         override suspend fun decadeTracks(decade: Int, limit: Int) = emptyList<MediaItem>()
         override suspend fun randomTracks(limit: Int) = emptyList<MediaItem>()
         override suspend fun spokenMode(libraryId: String, hint: LibraryMode?) = hint ?: LibraryMode.ORDERED
+        override suspend fun resumeTarget(hint: LibraryMode?): VoicePlan.Spoken? = null
     }
 
     private fun plan(query: String, library: List<VoiceCandidate>): VoicePlan? = runBlocking {

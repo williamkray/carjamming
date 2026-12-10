@@ -25,4 +25,7 @@ interface VoiceSearchBackend {
 
     /** How shows or books in the Books library [libraryId] play. */
     suspend fun spokenMode(libraryId: String, hint: LibraryMode?): LibraryMode
+
+    /** The most recently played unfinished show episode or book chapter, in libraries playing as [hint] if given. */
+    suspend fun resumeTarget(hint: LibraryMode?): VoicePlan.Spoken?
 }
