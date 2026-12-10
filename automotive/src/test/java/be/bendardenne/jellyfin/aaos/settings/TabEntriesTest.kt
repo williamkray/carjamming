@@ -6,13 +6,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TabEntriesTest {
-    private val names = TabEntryNames("%s (offline)", "%s (not found)")
+    private val names = TabEntryNames("%s (newest first)", "%s (in order)", "%s (offline)", "%s (not found)")
     private val music = "11111111-2222-3333-4444-555555555555"
-    private val other = "66666666-7777-8888-9999-000000000000"
+    private val books = "66666666-7777-8888-9999-000000000000"
     private val loaded = LibrariesState.Loaded(
         listOf(
             LibraryInfo(music, "Music", CollectionType.MUSIC),
-            LibraryInfo(other, "Classical", CollectionType.MUSIC)
+            LibraryInfo(books, "Podcasts", CollectionType.BOOKS)
         )
     )
 
@@ -20,10 +20,10 @@ class TabEntriesTest {
         TabEntries.build(listOf("Latest"), listOf("latest"), state, saved, label, names)
 
     @Test
-    fun addsOneEntryPerMusicLibrary() {
+    fun addsOneEntryPerMusicLibraryAndTwoPerBooksLibrary() {
         assertEquals(
-            listOf("Latest", "Music", "Classical") to
-                    listOf("latest", "library:$music:albums", "library:$other:albums"),
+            listOf("Latest", "Music", "Podcasts (newest first)", "Podcasts (in order)") to
+                    listOf("latest", "library:$music:albums", "library:$books:newest", "library:$books:ordered"),
             build(loaded)
         )
     }
@@ -49,6 +49,6 @@ class TabEntriesTest {
 
     @Test
     fun doesNotDuplicateALoadedSavedLibrary() {
-        assertEquals(3, build(loaded, "library:$music:albums", "Music").first.size)
+        assertEquals(4, build(loaded, "library:$music:albums", "Music").first.size)
     }
 }

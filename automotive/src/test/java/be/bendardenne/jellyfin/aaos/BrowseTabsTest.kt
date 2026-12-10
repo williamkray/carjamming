@@ -62,11 +62,11 @@ class BrowseTabsTest {
 
     @Test
     fun parsesPrefValuesAndMediaIds() {
-        val tab = LibraryTab(music, LibraryMode.ALBUMS)
-        assertEquals(tab, parseLibraryTab("library:$music:albums"))
-        assertEquals(tab, parseLibraryTab("LIBRARY_TAB:$music:albums"))
-        assertEquals("library:$music:albums", tab.prefValue)
-        assertEquals("LIBRARY_TAB:$music:albums", tab.mediaId)
+        val tab = LibraryTab(music, LibraryMode.NEWEST)
+        assertEquals(tab, parseLibraryTab("library:$music:newest"))
+        assertEquals(tab, parseLibraryTab("LIBRARY_TAB:$music:newest"))
+        assertEquals("library:$music:newest", tab.prefValue)
+        assertEquals("LIBRARY_TAB:$music:newest", tab.mediaId)
     }
 
     @Test

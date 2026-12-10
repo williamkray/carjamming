@@ -31,6 +31,8 @@ class MediaItemFactory(private val context: Context) {
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
         const val PARENT_KEY = "PARENT_KEY"
+        const val RESUME_POSITION_MS = "RESUME_POSITION_MS"
+        const val PLAYED = "PLAYED"
     }
 
     /** The bitrate chosen in the preferences, or null for direct streaming. */
@@ -253,6 +255,77 @@ class MediaItemFactory(private val context: Context) {
             .setArtworkUri(artworkUri)
             .setUserRating(HeartRating(isFavourite))
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setDurationMs(durationMs)
+            .setExtras(extras)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .setUri(streamUri)
+            .build()
+    }
+
+    fun booksFolder(id: String, title: String?, artworkUri: Uri?, group: String? = null): MediaItem {
+        val extras = groupExtras(group)
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
+        )
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setArtworkUri(artworkUri)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS)
+            .setExtras(extras)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /** An episode or a book chapter. [showOrBook] is the name of the folder it is in. */
+    fun spokenItem(
+        id: String,
+        isEpisode: Boolean,
+        title: String?,
+        showOrBook: String?,
+        artworkUri: Uri?,
+        streamUri: Uri,
+        durationMs: Long?,
+        resumePositionMs: Long,
+        played: Boolean,
+        group: String? = null,
+        parent: String? = null
+    ): MediaItem {
+        val extras = groupExtras(group)
+        if (parent != null) {
+            extras.putString(PARENT_KEY, parent)
+        }
+        if (resumePositionMs > 0) {
+            extras.putLong(RESUME_POSITION_MS, resumePositionMs)
+        }
+        extras.putBoolean(PLAYED, played)
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(showOrBook)
+            .setSubtitle(showOrBook)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri(artworkUri)
+            .setMediaType(
+                if (isEpisode) MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+                else MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER
+            )
             .setDurationMs(durationMs)
             .setExtras(extras)
             .build()

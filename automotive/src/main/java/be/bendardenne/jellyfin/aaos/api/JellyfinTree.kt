@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
 import androidx.media3.common.Rating
+import be.bendardenne.jellyfin.aaos.BookOrder
 import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
@@ -25,6 +26,9 @@ import be.bendardenne.jellyfin.aaos.parseLibraryTab
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
@@ -34,6 +38,7 @@ import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.userDataApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.PlayMethod
@@ -79,8 +84,12 @@ class JellyfinTree(
                 else -> if (id.startsWith(LIBRARY_TAB_PREFIX)) {
                     itemFactory.libraryTab(id, BrowseTabs.libraryLabel(context, id) ?: context.getString(R.string.library))
                 } else {
-                    val response = jellyfinApi.libraryApi.getItem(id.toUUID())
-                    mapper.create(response.content)
+                    val folder = parseBookFolder(id)
+                    val response = jellyfinApi.libraryApi.getItem((folder?.folderId ?: id).toUUID())
+                    mapper.create(
+                        response.content,
+                        book = folder?.let { BookContext(it.mode, it.rootId, null) }
+                    )
                 }
             }
 
@@ -100,7 +109,16 @@ class JellyfinTree(
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourite()
             PLAYLISTS -> getPlaylists()
-            else -> parseLibraryTab(id)?.let { getLibraryTab(it) } ?: getItemChildren(id)
+            else -> {
+                val libraryTab = parseLibraryTab(id)
+                val bookFolder = parseBookFolder(id)
+                when {
+                    libraryTab != null -> getLibraryTab(libraryTab)
+                    bookFolder != null -> getBookFolder(bookFolder)
+                    id.startsWith(BOOK_QUEUE_PREFIX) -> getBookQueue(id.removePrefix(BOOK_QUEUE_PREFIX))
+                    else -> getItemChildren(id)
+                }
+            }
         }
     }
 
@@ -121,7 +139,47 @@ class JellyfinTree(
 
     private suspend fun getLibraryTab(tab: LibraryTab): List<MediaItem> = when (tab.mode) {
         LibraryMode.ALBUMS -> getLibraryAlbums(tab.libraryId)
+        LibraryMode.NEWEST, LibraryMode.ORDERED -> {
+            bookDtos(tab.mode, tab.libraryId, topLevel = true).map { cache(it, book = BookContext(tab.mode, null, null)) }
+        }
     }
+
+    private suspend fun bookDtos(mode: LibraryMode, folderId: String, topLevel: Boolean = false): List<BaseItemDto> {
+        val response = jellyfinApi.libraryApi.getItems(
+            parentId = folderId.toUUID(),
+            includeItemTypes = listOf(BaseItemKind.FOLDER, BaseItemKind.AUDIO_BOOK, BaseItemKind.AUDIO),
+            recursive = false,
+            fields = listOf(ItemFields.PATH, ItemFields.DATE_CREATED, ItemFields.PARENT_ID)
+        )
+
+        val newest = mode == LibraryMode.NEWEST && !topLevel
+        return response.content.items.sortedWith(if (newest) BookOrder.newestFirst else BookOrder.comparator)
+    }
+
+    private suspend fun getBookFolder(folder: BookFolderId): List<MediaItem> {
+        val name = getItem(folder.mediaId).mediaMetadata.title?.toString()
+        val book = BookContext(folder.mode, folder.rootId, name)
+        return bookDtos(folder.mode, folder.folderId).map { cache(it, book = book) }
+    }
+
+    private suspend fun getBookQueue(rootId: String): List<MediaItem> {
+        val name = getItem(BookFolderId(LibraryMode.ORDERED, rootId, rootId).mediaId)
+            .mediaMetadata.title?.toString()
+        return flattenBook(rootId, rootId, name)
+    }
+
+    private suspend fun flattenBook(rootId: String, folderId: String, name: String?): List<MediaItem> =
+        coroutineScope {
+            bookDtos(LibraryMode.ORDERED, folderId).map { dto ->
+                async {
+                    if (dto.type == BaseItemKind.FOLDER) {
+                        flattenBook(rootId, dto.id.toString(), dto.name)
+                    } else {
+                        listOf(cache(dto, book = BookContext(LibraryMode.ORDERED, rootId, name)))
+                    }
+                }
+            }.awaitAll().flatten()
+        }
 
     private suspend fun getLibraryAlbums(libraryId: String): List<MediaItem> {
         val response = jellyfinApi.libraryApi.getItems(
@@ -138,9 +196,10 @@ class JellyfinTree(
     private fun cache(
         dto: BaseItemDto,
         group: String? = null,
-        parent: String? = null
+        parent: String? = null,
+        book: BookContext? = null
     ): MediaItem {
-        val item = mapper.create(dto, group, parent)
+        val item = mapper.create(dto, group, parent, book)
         mediaItems.put(item.mediaId, item)
         return item
     }

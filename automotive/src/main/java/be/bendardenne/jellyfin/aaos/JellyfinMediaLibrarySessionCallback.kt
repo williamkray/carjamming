@@ -32,8 +32,10 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
+import be.bendardenne.jellyfin.aaos.api.BOOK_QUEUE_PREFIX
 import be.bendardenne.jellyfin.aaos.api.MediaTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
+import be.bendardenne.jellyfin.aaos.api.parseBookFolder
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -297,9 +299,25 @@ class JellyfinMediaLibrarySessionCallback(
     }
 
     private suspend fun expandSingleItem(item: MediaItem): List<MediaItem> {
-        // This could load a lot of tracks if the parent has many children.
-        val parentId = mediaTree.getItem(item.mediaId).mediaMetadata.extras?.getString(PARENT_KEY)!!
-        return resolveMediaItems(mediaTree.getChildren(parentId))
+        val queue = try {
+            // This could load a lot of tracks if the parent has many children.
+            val parentId = mediaTree.getItem(item.mediaId).mediaMetadata.extras?.getString(PARENT_KEY)!!
+            val children = mediaTree.getChildren(parentId)
+            val tapped = children.indexOfFirst { it.mediaId == item.mediaId }
+            when {
+                tapped < 0 -> listOf(item)
+                parentId.startsWith(BOOK_QUEUE_PREFIX) -> QueueOrder.ordered(children, tapped)
+                parseBookFolder(parentId)?.mode == LibraryMode.NEWEST ->
+                    QueueOrder.newest(children, tapped, Resumable::isPlayed)
+
+                else -> children
+            }
+        } catch (e: Exception) {
+            // Media3 ignores a failed request without a trace, so the host would wait forever.
+            Log.e(LOG_MARKER, "Could not load the queue for ${item.mediaId}, playing it alone", e)
+            listOf(item)
+        }
+        return resolveMediaItems(queue)
     }
 
     /**

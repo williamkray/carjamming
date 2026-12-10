@@ -18,6 +18,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import kotlinx.coroutines.launch
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.ServerType
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TAB_LABELS
@@ -84,6 +85,15 @@ class SettingsFragment : PreferenceFragmentCompat() {
         editor.apply()
     }
 
+    private val tabSummary = Preference.SummaryProvider<DropDownPreference> { pref ->
+        val hint = when (pref.value?.let(::parseLibraryTab)?.mode) {
+            LibraryMode.NEWEST -> R.string.tab_newest_hint
+            LibraryMode.ORDERED -> R.string.tab_ordered_hint
+            else -> null
+        }
+        listOfNotNull(pref.entry, hint?.let(::getString)).joinToString("\n")
+    }
+
     private fun showLibraries(state: LibrariesState) {
         val status = findPreference<Preference>("tab_libraries_status")!!
         status.isVisible = state !is LibrariesState.Loaded
@@ -92,6 +102,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
         )
 
         val names = TabEntryNames(
+            getString(R.string.tab_library_newest),
+            getString(R.string.tab_library_ordered),
             getString(R.string.tab_library_offline),
             getString(R.string.tab_library_not_found)
         )
@@ -108,6 +120,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
             )
             pref.entries = entries.toTypedArray()
             pref.entryValues = values.toTypedArray()
+            pref.summaryProvider = tabSummary
         }
     }
 

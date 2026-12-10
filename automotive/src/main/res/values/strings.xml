@@ -31,8 +31,12 @@
     <string name="tab_4">Tab 4</string>
     <string name="libraries_loading">Loading libraries…</string>
     <string name="libraries_error">Couldn\'t load libraries. Tap to retry.</string>
+    <string name="tab_library_newest">%1$s (newest first)</string>
+    <string name="tab_library_ordered">%1$s (in order)</string>
     <string name="tab_library_offline">%1$s (offline)</string>
     <string name="tab_library_not_found">%1$s (not found)</string>
+    <string name="tab_newest_hint">For podcasts. Newest episodes on top. After an episode ends, the next newer episode of the same show plays.</string>
+    <string name="tab_ordered_hint">For audiobooks and courses. Plays by track number, continues into the next disc or part folder, and stops at the end of the book.</string>
     <string name="app_version">App version</string>
     <string name="album_behaviour">Album behaviour</string>
     <string name="upload_logs">Upload logs to Jellyfin server</string>
