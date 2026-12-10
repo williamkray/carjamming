@@ -21,8 +21,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Bump versionCode for every Play upload, and versionName with it; Settings shows the name.
-        versionCode = 18
-        versionName = "1.1.1"
+        versionCode = 19
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
