@@ -17,11 +17,15 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.serializer.toUUID
 
-/** [toItem] maps and caches tracks; [children] is the tree's getChildren. */
+/**
+ * [toItem] maps and caches tracks; [children] is the tree's getChildren; [perLibrary] runs a query
+ * over the enabled Music libraries.
+ */
 class JellyfinVoiceBackend(
     private val api: ApiClient,
     private val toItem: (BaseItemDto) -> MediaItem,
     private val children: suspend (String) -> List<MediaItem>,
+    private val perLibrary: suspend (suspend (UUID?) -> List<BaseItemDto>) -> List<BaseItemDto>,
 ) : VoiceSearchBackend {
 
     companion object {
@@ -41,32 +45,43 @@ class JellyfinVoiceBackend(
             }
         }
 
-    private suspend fun items(term: String, kind: BaseItemKind): List<VoiceCandidate> =
-        api.libraryApi.getItems(
+    // Playlists are not in a Music library.
+    private suspend fun items(term: String, kind: BaseItemKind): List<VoiceCandidate> {
+        suspend fun query(parentId: UUID?) = api.libraryApi.getItems(
+            parentId = parentId,
             recursive = true,
             searchTerm = term,
             includeItemTypes = listOf(kind),
             limit = if (kind == BaseItemKind.AUDIO) 2 * SEARCH_LIMIT else SEARCH_LIMIT,
             enableImages = false,
             enableUserData = false,
-        ).content.items.mapNotNull { it.toCandidate() }
+        ).content.items
+        val items = if (kind == BaseItemKind.PLAYLIST) query(null) else perLibrary(::query)
+        return items.mapNotNull { it.toCandidate() }
+    }
 
     private suspend fun artists(term: String): List<VoiceCandidate> =
-        api.artistApi.getArtists(
-            searchTerm = term, limit = SEARCH_LIMIT, enableImages = false, enableUserData = false,
-        ).content.items.mapNotNull { it.toCandidate() }
+        perLibrary { parentId ->
+            api.artistApi.getArtists(
+                parentId = parentId,
+                searchTerm = term, limit = SEARCH_LIMIT, enableImages = false, enableUserData = false,
+            ).content.items
+        }.distinctBy { it.id }.mapNotNull { it.toCandidate() }
 
     // Not in the SDK; /Genres misses music-only genres.
     private suspend fun genres(term: String): List<VoiceCandidate> =
-        api.get<BaseItemDtoQueryResult>(
-            "/MusicGenres",
-            queryParameters = mapOf(
-                "searchTerm" to term,
-                "includeItemTypes" to listOf(BaseItemKind.AUDIO),
-                "limit" to GENRE_SEARCH_LIMIT,
-                "enableImages" to false,
-            )
-        ).content.items.mapNotNull { it.toCandidate() }
+        perLibrary { parentId ->
+            api.get<BaseItemDtoQueryResult>(
+                "/MusicGenres",
+                queryParameters = mapOf(
+                    "parentId" to parentId,
+                    "searchTerm" to term,
+                    "includeItemTypes" to listOf(BaseItemKind.AUDIO),
+                    "limit" to GENRE_SEARCH_LIMIT,
+                    "enableImages" to false,
+                )
+            ).content.items
+        }.distinctBy { it.id }.mapNotNull { it.toCandidate() }
 
     private fun BaseItemDto.toCandidate(): VoiceCandidate? {
         val kind = when (type) {
@@ -110,14 +125,17 @@ class JellyfinVoiceBackend(
         genreIds: List<UUID>? = null,
         years: List<Int>? = null,
     ): List<MediaItem> = withContext(Dispatchers.IO) {
-        api.libraryApi.getItems(
-            recursive = true,
-            includeItemTypes = listOf(BaseItemKind.AUDIO),
-            artistIds = artistIds,
-            genreIds = genreIds,
-            years = years,
-            sortBy = listOf(ItemSortBy.RANDOM),
-            limit = limit,
-        ).content.items.map(toItem)
+        perLibrary { parentId ->
+            api.libraryApi.getItems(
+                parentId = parentId,
+                recursive = true,
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                artistIds = artistIds,
+                genreIds = genreIds,
+                years = years,
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = limit,
+            ).content.items
+        }.shuffled().take(limit).map(toItem)
     }
 }

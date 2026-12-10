@@ -83,6 +83,8 @@ class JellyfinTree(
     private companion object {
         const val SHUFFLE_TRACKS = 200
         const val RECENT_TRACKS_SCANNED = 200
+        val BY_NAME: Comparator<BaseItemDto> =
+            compareBy(String.CASE_INSENSITIVE_ORDER) { it.sortName ?: it.name.orEmpty() }
     }
 
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
@@ -303,6 +305,13 @@ class JellyfinTree(
             .flatMap { block(it.id.toUUID()) }
     }
 
+    /** [perLibrary], merged in [order] when several libraries were queried. */
+    private suspend fun <T> perLibrary(order: Comparator<in T>, block: suspend (parentId: UUID?) -> List<T>): List<T> {
+        var calls = 0
+        val items = perLibrary { calls++; block(it) }
+        return if (calls > 1) items.sortedWith(order) else items
+    }
+
     private suspend fun getLatestAlbums(): List<MediaItem> {
         val albums = perLibrary { parentId ->
             jellyfinApi.libraryApi.getLatestMedia(
@@ -331,26 +340,32 @@ class JellyfinTree(
     }
 
     private suspend fun getGenres(): List<MediaItem> {
-        // Not wrapped by the SDK; /Genres misses some music genres.
-        val response = jellyfinApi.get<BaseItemDtoQueryResult>(
-            "/MusicGenres",
-            queryParameters = mapOf(
-                "includeItemTypes" to listOf(BaseItemKind.AUDIO),
-                "sortBy" to listOf(ItemSortBy.SORT_NAME),
-                "enableImages" to false
-            )
-        )
+        val genres = perLibrary(BY_NAME) { parentId ->
+            // Not wrapped by the SDK; /Genres misses some music genres.
+            jellyfinApi.get<BaseItemDtoQueryResult>(
+                "/MusicGenres",
+                queryParameters = mapOf(
+                    "parentId" to parentId,
+                    "includeItemTypes" to listOf(BaseItemKind.AUDIO),
+                    "sortBy" to listOf(ItemSortBy.SORT_NAME),
+                    "enableImages" to false
+                )
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it) }
+        return genres.distinctBy { it.id }.map { cache(it) }
     }
 
     private suspend fun getGenreChildren(id: String): List<MediaItem> {
-        val albums = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            recursive = true,
-            genreIds = listOf(id.toUUID()),
-            sortBy = listOf(ItemSortBy.SORT_NAME)
-        ).content.items
+        val albums = perLibrary(BY_NAME) { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                recursive = true,
+                genreIds = listOf(id.toUUID()),
+                sortBy = listOf(ItemSortBy.SORT_NAME)
+            ).content.items
+        }
 
         val decades = genreDecades(albums.map { it.productionYear })
         val albumGroup = if (decades.isEmpty()) null else context.getString(R.string.albums)
@@ -362,50 +377,62 @@ class JellyfinTree(
 
     private suspend fun getGenreDecadeChildren(id: String): List<MediaItem> {
         val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_PREFIX, id)
-        val response = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            recursive = true,
-            genreIds = listOf(genreId.toUUID()),
-            years = (decade..decade + 9).toList(),
-            sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME)
-        )
+        val albums = perLibrary(compareBy<BaseItemDto> { it.productionYear }.then(BY_NAME)) { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                years = (decade..decade + 9).toList(),
+                sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME)
+            ).content.items
+        }
 
         return listOf(getItem(genreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, genreId, decade))) +
-                response.content.items.map { cache(it) }
+                albums.map { cache(it) }
     }
 
     private suspend fun getGenreDecadeShuffleTracks(id: String): List<MediaItem> {
         val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, id)
-        val response = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.AUDIO),
-            recursive = true,
-            genreIds = listOf(genreId.toUUID()),
-            years = (decade..decade + 9).toList(),
-            sortBy = listOf(ItemSortBy.RANDOM),
-            limit = SHUFFLE_TRACKS
-        )
+        val tracks = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                years = (decade..decade + 9).toList(),
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = SHUFFLE_TRACKS
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it) }
+        return tracks.shuffled().take(SHUFFLE_TRACKS).map { cache(it) }
     }
 
     private suspend fun getGenreShuffleTracks(genreId: String): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.AUDIO),
-            recursive = true,
-            genreIds = listOf(genreId.toUUID()),
-            sortBy = listOf(ItemSortBy.RANDOM),
-            limit = SHUFFLE_TRACKS
-        )
+        val tracks = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                recursive = true,
+                genreIds = listOf(genreId.toUUID()),
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = SHUFFLE_TRACKS
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it) }
+        return tracks.shuffled().take(SHUFFLE_TRACKS).map { cache(it) }
     }
 
     private suspend fun getLetters(prefix: String): List<MediaItem> = coroutineScope {
         AZ_LETTERS.map { letter ->
             async {
-                val count = nameFilters(letter).sumOf {
-                    if (prefix == ARTISTS_AZ_PREFIX) albumArtists(it, countOnly = true).totalRecordCount
-                    else albums(it, countOnly = true).totalRecordCount
+                val count = nameFilters(letter).sumOf { filter ->
+                    perLibrary { parentId ->
+                        val result = if (prefix == ARTISTS_AZ_PREFIX) albumArtists(filter, parentId, countOnly = true)
+                        else albums(filter, parentId, countOnly = true)
+                        listOf(result.totalRecordCount)
+                    }.sum()
                 }
                 letter.takeIf { count > 0 }
             }
@@ -413,13 +440,18 @@ class JellyfinTree(
     }
 
     private suspend fun getArtistsByLetter(letter: String): List<MediaItem> =
-        nameFilters(letter).flatMap { albumArtists(it, countOnly = false).items }.map { cache(it) }
+        nameFilters(letter).flatMap { filter ->
+            perLibrary(BY_NAME) { albumArtists(filter, it, countOnly = false).items }.distinctBy { it.id }
+        }.map { cache(it) }
 
     private suspend fun getAlbumsByLetter(letter: String): List<MediaItem> =
-        nameFilters(letter).flatMap { albums(it, countOnly = false).items }.map { cache(it) }
+        nameFilters(letter).flatMap { filter ->
+            perLibrary(BY_NAME) { albums(filter, it, countOnly = false).items }
+        }.map { cache(it) }
 
-    private suspend fun albumArtists(filter: NameFilter, countOnly: Boolean) =
+    private suspend fun albumArtists(filter: NameFilter, parentId: UUID?, countOnly: Boolean) =
         jellyfinApi.artistApi.getAlbumArtists(
+            parentId = parentId,
             nameStartsWith = filter.startsWith,
             nameLessThan = filter.lessThan,
             nameStartsWithOrGreater = filter.startsWithOrGreater,
@@ -429,8 +461,9 @@ class JellyfinTree(
             enableTotalRecordCount = countOnly
         ).content
 
-    private suspend fun albums(filter: NameFilter, countOnly: Boolean) =
+    private suspend fun albums(filter: NameFilter, parentId: UUID?, countOnly: Boolean) =
         jellyfinApi.libraryApi.getItems(
+            parentId = parentId,
             includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
             recursive = true,
             nameStartsWith = filter.startsWith,
@@ -444,15 +477,18 @@ class JellyfinTree(
 
     private suspend fun getRecentlyPlayedAlbums(): List<MediaItem> {
         // Play dates are on tracks, not albums.
-        val tracks = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.AUDIO),
-            recursive = true,
-            filters = listOf(ItemFilter.IS_PLAYED),
-            sortBy = listOf(ItemSortBy.DATE_PLAYED),
-            sortOrder = listOf(SortOrder.DESCENDING),
-            limit = RECENT_TRACKS_SCANNED,
-            enableImages = false
-        ).content.items
+        val tracks = perLibrary(compareByDescending { it.userData?.lastPlayedDate }) { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                recursive = true,
+                filters = listOf(ItemFilter.IS_PLAYED),
+                sortBy = listOf(ItemSortBy.DATE_PLAYED),
+                sortOrder = listOf(SortOrder.DESCENDING),
+                limit = RECENT_TRACKS_SCANNED,
+                enableImages = false
+            ).content.items
+        }
 
         val albumIds = tracks.mapNotNull { it.albumId }.distinct().take(maxItemsPerPage)
         if (albumIds.isEmpty()) {
@@ -650,7 +686,12 @@ class JellyfinTree(
     }
 
     override fun voiceSearchBackend(): VoiceSearchBackend =
-        JellyfinVoiceBackend(jellyfinApi, toItem = { cache(it) }, children = { getChildren(it) })
+        JellyfinVoiceBackend(
+            jellyfinApi,
+            toItem = { cache(it) },
+            children = { getChildren(it) },
+            perLibrary = { perLibrary(it) }
+        )
 
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean): Unit = withContext(Dispatchers.IO) {
         try {
