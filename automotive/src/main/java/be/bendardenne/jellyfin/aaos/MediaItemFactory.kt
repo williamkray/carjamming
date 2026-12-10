@@ -487,6 +487,7 @@ class MediaItemFactory(private val context: Context) {
         showOrBook: String?,
         artworkUri: Uri?,
         streamUri: Uri,
+        streamMimeType: String?,
         durationMs: Long?,
         resumePositionMs: Long,
         played: Boolean,
@@ -521,6 +522,7 @@ class MediaItemFactory(private val context: Context) {
             .setMediaId(id)
             .setMediaMetadata(metadata)
             .setUri(streamUri)
+            .setMimeType(streamMimeType)
             .build()
     }
 }

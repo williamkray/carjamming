@@ -88,6 +88,7 @@ class JellyfinItemMapper(
         }
         // The library folder itself has no art.
         val atLibraryRoot = book != null && book.rootId == null
+        val stream = stream(dto)
 
         return factory.spokenItem(
             id = dto.id.toString(),
@@ -95,7 +96,8 @@ class JellyfinItemMapper(
             title = dto.name,
             showOrBook = book?.parentName,
             artworkUri = artUri(dto.parentId?.takeUnless { atLibraryRoot } ?: dto.id),
-            streamUri = stream(dto).uri,
+            streamUri = stream.uri,
+            streamMimeType = stream.mimeType,
             durationMs = dto.runTimeTicks?.div(10_000),
             resumePositionMs = (dto.userData?.playbackPositionTicks ?: 0L) / 10_000,
             played = dto.userData?.played == true,
