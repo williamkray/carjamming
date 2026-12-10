@@ -50,6 +50,7 @@ import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackOrder
+import org.jellyfin.sdk.model.api.PlaybackProgressInfo
 import org.jellyfin.sdk.model.api.PlaybackStartInfo
 import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.RepeatMode
@@ -483,6 +484,25 @@ class JellyfinTree(
 
     override fun voiceSearchBackend(): VoiceSearchBackend =
         JellyfinVoiceBackend(jellyfinApi, toItem = { cache(it) }, children = { getChildren(it) })
+
+    override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean): Unit = withContext(Dispatchers.IO) {
+        try {
+            jellyfinApi.sessionApi.reportPlaybackProgress(
+                PlaybackProgressInfo(
+                    itemId = mediaItem.mediaId.toUUID(),
+                    positionTicks = 10000 * positionMs,
+                    isPaused = isPaused,
+                    isMuted = false,
+                    playMethod = PlayMethod.DIRECT_PLAY, // Not accurate
+                    repeatMode = RepeatMode.REPEAT_NONE, // Not accurate
+                    playbackOrder = PlaybackOrder.DEFAULT, // Not accurate
+                    canSeek = true,
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Error reporting playback progress to Jellyfin", e)
+        }
+    }
 
     /**
      * Clears the cached MediaItems.
