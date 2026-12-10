@@ -233,7 +233,9 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
         Log.i(LOG_MARKER, "onAddMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture { resolveMediaItems(mediaItems) }
+        return SuspendToFutureAdapter.launchFuture {
+            mediaTree.withPlayableStreams(resolveMediaItems(mediaItems))
+        }
     }
 
     override fun onSetMediaItems(
@@ -247,7 +249,7 @@ class JellyfinMediaLibrarySessionCallback(
         return SuspendToFutureAdapter.launchFuture {
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
-                val resolvedItems = expandSingleItem(singleItem)
+                val resolvedItems = mediaTree.withPlayableStreams(expandSingleItem(singleItem))
 
                 val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                     resolvedItems,
@@ -258,7 +260,7 @@ class JellyfinMediaLibrarySessionCallback(
                 return@launchFuture mediaItemsWithStartPosition
             }
 
-            val resolvedItems = resolveMediaItems(mediaItems)
+            val resolvedItems = mediaTree.withPlayableStreams(resolveMediaItems(mediaItems))
             val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                 resolvedItems,
                 startIndex,
@@ -363,7 +365,7 @@ class JellyfinMediaLibrarySessionCallback(
             Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
 
             MediaSession.MediaItemsWithStartPosition(
-                mediaItemsToRestore,
+                mediaTree.withPlayableStreams(mediaItemsToRestore),
                 prefs.getInt(PLAYLIST_INDEX_PREF, 0),
                 prefs.getLong(PLAYLIST_TRACK_POSITION_MS_PREF, 0),
             )

@@ -10,6 +10,8 @@ interface MediaTree {
     suspend fun setRating(mediaId: String, rating: Rating)
     suspend fun reportPlaybackStart(mediaItem: MediaItem)
     suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long)
+    /** Returns [items] with streams that the server can't play as is switched to HLS transcodes. */
+    suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem>
     fun evictCache()
     fun onLogin()
 }

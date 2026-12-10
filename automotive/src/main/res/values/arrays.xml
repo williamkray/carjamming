@@ -19,7 +19,7 @@
     </string-array>
 
     <string-array name="transcode">
-        <item>Original (transcode only if needed)</item>
+        <item>Original (AAC if the file needs converting)</item>
         <item>Always AAC</item>
         <item>Always Opus</item>
     </string-array>

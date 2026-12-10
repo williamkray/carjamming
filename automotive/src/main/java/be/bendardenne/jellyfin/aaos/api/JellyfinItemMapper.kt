@@ -47,21 +47,11 @@ class JellyfinItemMapper(
         val artUrl = artUri(dto.albumId ?: dto.id)
         val bitrate = factory.preferredBitrate()
 
-        // Nice-to-have: it would be nice to force transcoding when the codec is not supported
-        //  (eg ALAC).
-        //  This would require that we know the codec upfront. we currently don't have access to
-        //  it because our BaseItemDtos are mostly fetched via getItemChildren, which queries the
-        //  /Items endpoint, which does not include the codec (mediaSources/mediaStreams) in its
-        //  response.
-
-        // When a file is not in this list of containers, it will always be transcoded.
-        // This list are containers that I tested.
-        val allowedContainers = listOf("flac", "mp3", "m4a", "aac", "ogg")
         val hls = hlsTranscode(factory.preferredTranscode())
         val audioStream = api.audioApi.getUniversalAudioStreamUrl(
             dto.id,
             // Without containers, the server has no direct-play profile and always transcodes.
-            container = if (hls != null) emptyList() else allowedContainers,
+            container = if (hls != null) emptyList() else StreamChoice.DIRECT_CONTAINERS,
             audioBitRate = bitrate ?: hls?.bitrate,
             maxStreamingBitrate = bitrate,
             transcodingContainer = hls?.container ?: "mp3",
@@ -83,6 +73,18 @@ class JellyfinItemMapper(
             parent = parent
         )
     }
+
+    /** An AAC HLS stream for a track that can't be played as is. */
+    fun hlsFallbackUri(id: UUID, audioBitrate: Int, maxBitrate: Int?): Uri =
+        api.audioApi.getUniversalAudioStreamUrl(
+            id,
+            container = emptyList(),
+            audioBitRate = audioBitrate,
+            maxStreamingBitrate = maxBitrate,
+            transcodingContainer = "ts",
+            transcodingProtocol = MediaStreamProtocol.HLS,
+            audioCodec = "aac",
+        ).toUri()
 
     private fun artUri(id: UUID): Uri {
         val artUrl = ImageApi(api).getItemImageUrl(
