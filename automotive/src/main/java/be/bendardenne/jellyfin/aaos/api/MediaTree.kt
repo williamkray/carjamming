@@ -10,6 +10,7 @@ interface MediaTree {
     suspend fun setRating(mediaId: String, rating: Rating)
     suspend fun reportPlaybackStart(mediaItem: MediaItem)
     suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long)
+    suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean)
     fun evictCache()
     fun onLogin()
 }
