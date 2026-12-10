@@ -28,6 +28,7 @@ class ResilientMediaTreeTest {
         override suspend fun setRating(mediaId: String, rating: Rating) {}
         override suspend fun reportPlaybackStart(mediaItem: MediaItem) {}
         override suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long) {}
+        override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) {}
         override fun evictCache() {}
         override fun onLogin() {}
         override fun voiceSearchBackend(): VoiceSearchBackend = throw UnsupportedOperationException()

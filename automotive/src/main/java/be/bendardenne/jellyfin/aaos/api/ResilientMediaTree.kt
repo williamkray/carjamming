@@ -98,6 +98,9 @@ class ResilientMediaTree(
     override suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long) =
         tree().reportPlaybackStopped(mediaItem, positionMs)
 
+    override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) =
+        tree().reportPlaybackProgress(mediaItem, positionMs, isPaused)
+
     override fun evictCache() {
         tree().evictCache()
         lastChildren.invalidateAll()
