@@ -21,6 +21,7 @@ import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.PLAYLIST_INDEX_PREF
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.PLAYLIST_TRACK_POSITION_MS_PREF
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.api.JellyfinTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
@@ -45,7 +46,11 @@ class JellyfinMusicService : MediaLibraryService() {
 
     private val handler: Handler = Handler(Looper.getMainLooper())
     val resumePositions = ResumePositions()
-    private val reporter = PlaybackReporter(resumePositions) { mediaTreeFactory.getTree() }
+    private val reporter = PlaybackReporter(
+        resumePositions,
+        { mediaTreeFactory.getTree() },
+        ::refreshLibraryTabs
+    )
 
     private lateinit var playbackPoll: Runnable;
 
@@ -129,6 +134,12 @@ class JellyfinMusicService : MediaLibraryService() {
         if (accountManager.isAuthenticated) {
             onLogin()
         }
+    }
+
+    private fun refreshLibraryTabs() {
+        BrowseTabs.selected(this, true)
+            .filter { it.startsWith(LIBRARY_TAB_PREFIX) }
+            .forEach { mediaLibrarySession.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
     }
 
     private fun resetIfResumable(item: MediaItem) {

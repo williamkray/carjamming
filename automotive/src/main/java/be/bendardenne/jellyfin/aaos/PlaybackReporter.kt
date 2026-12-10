@@ -38,7 +38,8 @@ class ProgressSchedule(
 
 class PlaybackReporter(
     private val positions: ResumePositions,
-    private val treeProvider: () -> MediaTree
+    private val treeProvider: () -> MediaTree,
+    private val onResumeChanged: () -> Unit
 ) {
     private val schedule = ProgressSchedule()
     private var currentPlaybackTime: Long = 0
@@ -112,6 +113,7 @@ class PlaybackReporter(
         schedule.onReported(SystemClock.elapsedRealtime())
         SuspendToFutureAdapter.launchFuture {
             treeProvider().reportPlaybackProgress(item, positionMs, isPaused)
+            if (isPaused) notifyIfResumable(item)
         }
     }
 
@@ -123,6 +125,7 @@ class PlaybackReporter(
         SuspendToFutureAdapter.launchFuture {
             Log.i(LOG_MARKER, "Reporting playback stopped: $positionMs")
             treeProvider().reportPlaybackStopped(item, positionMs)
+            notifyIfResumable(item)
         }
     }
 
@@ -133,6 +136,7 @@ class PlaybackReporter(
         if (currentTrack != null && !skipStop) {
             Log.i(LOG_MARKER, "Reporting playback stopped: ${currentPlaybackTime}")
             mediaTree.reportPlaybackStopped(currentTrack!!, currentPlaybackTime)
+            notifyIfResumable(currentTrack!!)
         }
 
         if (player.currentMediaItem != null) {
@@ -145,6 +149,10 @@ class PlaybackReporter(
             )
             mediaTree.reportPlaybackStart(player.currentMediaItem!!)
         }
+    }
+
+    private fun notifyIfResumable(item: MediaItem) {
+        if (Resumable.isResumable(item)) onResumeChanged()
     }
 
     fun reset() {
