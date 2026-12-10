@@ -47,6 +47,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistApi
@@ -756,14 +757,23 @@ class JellyfinTree(
 
     override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> {
         // Forced AAC/Opus items are already HLS.
-        if (itemFactory.preferredTranscode() != null) {
+        if (forcesHls(itemFactory.preferredTranscode())) {
             return items
         }
 
+        return withTimeoutOrNull(STREAM_CHECK_TIMEOUT_MS) { checkStreams(items) }
+            ?: items.also { Log.w(LOG_MARKER, "Stream check timed out, playing the items as is") }
+    }
+
+    private suspend fun checkStreams(items: List<MediaItem>): List<MediaItem> {
         return try {
             val appCap = itemFactory.preferredBitrate()
-            val maxBitrate = listOfNotNull(appCap, serverBitrateLimit()).minOrNull()
-            val dtos = fetchMediaSources(items.map { it.mediaId }.distinct())
+            val (serverLimit, dtos) = coroutineScope {
+                val limit = async { serverBitrateLimit() }
+                val sources = async { fetchMediaSources(items.map { it.mediaId }.distinct()) }
+                limit.await() to sources.await()
+            }
+            val maxBitrate = listOfNotNull(appCap, serverLimit).minOrNull()
 
             items.map { item ->
                 val dto = dtos[item.mediaId] ?: return@map item
@@ -805,10 +815,16 @@ class JellyfinTree(
         }
 
     private suspend fun serverBitrateLimit(): Int? {
-        val limit = serverBitrateLimit
-            ?: withContext(Dispatchers.IO) {
+        val limit = serverBitrateLimit ?: try {
+            withContext(Dispatchers.IO) {
                 jellyfinApi.userApi.getCurrentUser().content.policy?.remoteClientBitrateLimit ?: 0
             }.also { serverBitrateLimit = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(LOG_MARKER, "Could not get the server bitrate limit, assuming none", e)
+            0
+        }
         return limit.takeIf { it > 0 }
     }
 
@@ -832,3 +848,5 @@ internal data class NameFilter(
 internal fun nameFilters(letter: String): List<NameFilter> =
     if (letter == "#") listOf(NameFilter(lessThan = "a"), NameFilter(startsWithOrGreater = "{"))
     else listOf(NameFilter(startsWith = letter.lowercase()))
+
+private const val STREAM_CHECK_TIMEOUT_MS = 4_000L
