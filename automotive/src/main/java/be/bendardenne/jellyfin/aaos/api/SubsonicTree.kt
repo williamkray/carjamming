@@ -590,6 +590,8 @@ class SubsonicTree(
         }
     }
 
+    override suspend fun markPlayed(mediaItem: MediaItem) = Unit
+
     override suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long) {
         try {
             Log.i(LOG_MARKER, "Subsonic: Playback stopped for ${mediaItem.mediaId}")

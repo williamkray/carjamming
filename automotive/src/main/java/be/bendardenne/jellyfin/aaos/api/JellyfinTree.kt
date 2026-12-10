@@ -671,6 +671,14 @@ class JellyfinTree(
         }
     }
 
+    override suspend fun markPlayed(mediaItem: MediaItem): Unit = withContext(Dispatchers.IO) {
+        try {
+            jellyfinApi.userDataApi.markPlayedItem(mediaItem.mediaId.toUUID())
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Error marking as played in Jellyfin", e)
+        }
+    }
+
     override suspend fun reportPlaybackStart(mediaItem: MediaItem): Unit = withContext(Dispatchers.IO) {
         try {
             jellyfinApi.sessionApi.reportPlaybackStart(

@@ -43,6 +43,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_SPOKEN_SPEED
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TRANSCODE
+import be.bendardenne.jellyfin.aaos.api.BOOK_FOLDER_PREFIX
 import be.bendardenne.jellyfin.aaos.api.BOOK_QUEUE_PREFIX
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
 import be.bendardenne.jellyfin.aaos.api.ResilientMediaTree
@@ -102,6 +103,7 @@ class JellyfinMediaLibrarySessionCallback(
         const val SKIP_BACK_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_BACK"
         const val SKIP_FORWARD_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_FORWARD"
         const val SPEED_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SPEED"
+        const val MARK_PLAYED_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.MARK_PLAYED"
 
         const val PLAYLIST_IDS_PREF = "playlistIds"
         const val PLAYLIST_INDEX_PREF = "playlistIndex"
@@ -144,6 +146,13 @@ class JellyfinMediaLibrarySessionCallback(
 
     fun release() = connectivity.release()
 
+    fun refreshBookFolders() {
+        subscriptions.forEach { (session, ids) ->
+            ids.filter { it.startsWith(BOOK_FOLDER_PREFIX) }
+                .forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+        }
+    }
+
     /**
      * Drops all cached items and tells every subscribed/connected browser to refetch its views.
      * A new login may be against a different server, so nothing cached may survive.
@@ -179,6 +188,7 @@ class JellyfinMediaLibrarySessionCallback(
             .add(SessionCommand(SKIP_BACK_COMMAND, Bundle()))
             .add(SessionCommand(SKIP_FORWARD_COMMAND, Bundle()))
             .add(SessionCommand(SPEED_COMMAND, Bundle()))
+            .add(SessionCommand(MARK_PLAYED_COMMAND, Bundle()))
             .build()
 
         var playerCommands = defaults.availablePlayerCommands
@@ -769,6 +779,11 @@ class JellyfinMediaLibrarySessionCallback(
                     session.player.setPlaybackSpeed(speed)
                     session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
                 }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            MARK_PLAYED_COMMAND -> {
+                service.markCurrentPlayed()
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
 
