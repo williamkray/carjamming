@@ -12,6 +12,14 @@
             />
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="libraries"
+        android:title="@string/libraries">
+        <Preference
+            android:key="libraries_status"
+            android:title="@string/libraries_loading" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/playback">
         <DropDownPreference
             android:key="bitrate"

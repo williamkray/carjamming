@@ -16,12 +16,16 @@ import be.bendardenne.jellyfin.aaos.JellyfinMusicService
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import kotlinx.coroutines.launch
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.ServerType
+import be.bendardenne.jellyfin.aaos.libraryEnabledKey
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import org.jellyfin.sdk.model.api.CollectionType
 
 @AndroidEntryPoint
 class SettingsFragment : PreferenceFragmentCompat() {
@@ -47,10 +51,42 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
+        val librariesStatus = findPreference<Preference>("libraries_status")!!
+        if (viewModel.serverType() == ServerType.JELLYFIN) {
+            librariesStatus.onPreferenceClickListener = Preference.OnPreferenceClickListener {
+                if (viewModel.libraries.value is LibrariesState.Error) viewModel.refreshLibraries()
+                true
+            }
+            viewModel.refreshLibraries()
+        } else {
+            findPreference<PreferenceCategory>("libraries")!!.isVisible = false
+        }
+
         val logout = findPreference<Preference>("logout")
         logout?.onPreferenceClickListener = Preference.OnPreferenceClickListener {
             logout()
             true
+        }
+    }
+
+    private fun showLibraries(state: LibrariesState) {
+        val category = findPreference<PreferenceCategory>("libraries")!!
+        val status = findPreference<Preference>("libraries_status")!!
+        status.isVisible = state !is LibrariesState.Loaded
+        status.setTitle(
+            if (state is LibrariesState.Error) R.string.libraries_error else R.string.libraries_loading
+        )
+
+        category.removeAll()
+        category.addPreference(status)
+        if (state is LibrariesState.Loaded) {
+            state.libraries.filter { it.type == CollectionType.MUSIC }.forEach { library ->
+                category.addPreference(SwitchPreferenceCompat(requireContext()).apply {
+                    key = libraryEnabledKey(library.id)
+                    title = library.name
+                    setDefaultValue(true)
+                })
+            }
         }
     }
 
@@ -74,6 +110,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        if (viewModel.serverType() == ServerType.JELLYFIN) {
+            viewModel.libraries.observe(viewLifecycleOwner, ::showLibraries)
+        }
 
         viewModel.logUploadStatus.observe(viewLifecycleOwner) { status ->
             Snackbar.make(view, status, Snackbar.LENGTH_LONG).show()

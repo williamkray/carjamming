@@ -24,6 +24,9 @@
     <string name="playback">Playback</string>
     <string name="about">About</string>
     <string name="library">Library</string>
+    <string name="libraries">Libraries</string>
+    <string name="libraries_loading">Loading libraries…</string>
+    <string name="libraries_error">Couldn\'t load libraries. Tap to retry.</string>
     <string name="app_version">App version</string>
     <string name="album_behaviour">Album behaviour</string>
     <string name="upload_logs">Upload logs to Jellyfin server</string>
