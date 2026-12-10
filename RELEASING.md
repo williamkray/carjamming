@@ -20,8 +20,8 @@ docker/build.sh :automotive:bundlePublicRelease      # -> automotive/build/outpu
 docker/build.sh :automotive:bundleTelemetryRelease   # -> automotive/build/outputs/bundle/telemetryRelease/
 ```
 
-Bump `versionCode` in `automotive/build.gradle.kts` for every upload; the version name follows it
-(`1.0.<code>`) and shows in Settings → App version.
+Bump `versionCode` in `automotive/build.gradle.kts` for every upload; the version name is set by hand
+(e.g. `1.2.0`) and shows in Settings → App version.
 
 ## Signing and credentials
 

@@ -42,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
@@ -284,6 +286,7 @@ class JellyfinTree(
 
     @Volatile
     private var libraries: List<LibraryInfo>? = null
+    private val librariesLock = Mutex()
 
     /** Runs [block] once with no parent if every library is enabled, else once per enabled Music library. */
     private suspend fun <T> perLibrary(block: suspend (parentId: UUID?) -> List<T>): List<T> {
@@ -294,7 +297,9 @@ class JellyfinTree(
         }
 
         val known = try {
-            libraries ?: loadLibraries(jellyfinApi).also { libraries = it }
+            libraries ?: librariesLock.withLock {
+                libraries ?: loadLibraries(jellyfinApi).also { libraries = it }
+            }
         } catch (e: Exception) {
             Log.w(LOG_MARKER, "Could not load the libraries", e)
             return block(null)
@@ -348,6 +353,7 @@ class JellyfinTree(
                     "parentId" to parentId,
                     "includeItemTypes" to listOf(BaseItemKind.AUDIO),
                     "sortBy" to listOf(ItemSortBy.SORT_NAME),
+                    "fields" to listOf(ItemFields.SORT_NAME),
                     "enableImages" to false
                 )
             ).content.items
@@ -363,6 +369,7 @@ class JellyfinTree(
                 includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
                 recursive = true,
                 genreIds = listOf(id.toUUID()),
+                fields = listOf(ItemFields.SORT_NAME),
                 sortBy = listOf(ItemSortBy.SORT_NAME)
             ).content.items
         }
@@ -384,6 +391,7 @@ class JellyfinTree(
                 recursive = true,
                 genreIds = listOf(genreId.toUUID()),
                 years = (decade..decade + 9).toList(),
+                fields = listOf(ItemFields.SORT_NAME),
                 sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME)
             ).content.items
         }
@@ -401,6 +409,7 @@ class JellyfinTree(
                 recursive = true,
                 genreIds = listOf(genreId.toUUID()),
                 years = (decade..decade + 9).toList(),
+                fields = listOf(ItemFields.SORT_NAME),
                 sortBy = listOf(ItemSortBy.RANDOM),
                 limit = SHUFFLE_TRACKS
             ).content.items
@@ -455,6 +464,7 @@ class JellyfinTree(
             nameStartsWith = filter.startsWith,
             nameLessThan = filter.lessThan,
             nameStartsWithOrGreater = filter.startsWithOrGreater,
+            fields = if (countOnly) null else listOf(ItemFields.SORT_NAME),
             sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
             limit = if (countOnly) 1 else null,
             enableImages = if (countOnly) false else null,
@@ -469,6 +479,7 @@ class JellyfinTree(
             nameStartsWith = filter.startsWith,
             nameLessThan = filter.lessThan,
             nameStartsWithOrGreater = filter.startsWithOrGreater,
+            fields = if (countOnly) null else listOf(ItemFields.SORT_NAME),
             sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
             limit = if (countOnly) 1 else null,
             enableImages = if (countOnly) false else null,

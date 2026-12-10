@@ -398,7 +398,8 @@ class JellyfinMediaLibrarySessionCallback(
                 savePlaylist(tracks)
                 // INDEX_UNSET starts at the first track of the shuffled order.
                 val start = if (playAll.shuffle) C.INDEX_UNSET else 0
-                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
+                val startMs = if (playAll.shuffle) C.TIME_UNSET else resumeStart(tracks.firstOrNull(), C.TIME_UNSET)
+                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, startMs)
             }
 
             // A tapped track row queues its whole list.
@@ -414,7 +415,9 @@ class JellyfinMediaLibrarySessionCallback(
                 }
                 check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
                 savePlaylist(tracks)
-                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
+                return@reported MediaSession.MediaItemsWithStartPosition(
+                    tracks, start, resumeStart(tracks.getOrNull(start), startPositionMs)
+                )
             }
 
             if (isSingleItemWithParent(mediaItems)) {
