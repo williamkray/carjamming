@@ -106,3 +106,5 @@ private fun hlsTranscode(transcode: String?): HlsTranscode? = when (transcode) {
     TRANSCODE_OPUS -> HlsTranscode("opus", "mp4", 128_000)
     else -> null
 }
+
+internal fun forcesHls(transcode: String?): Boolean = hlsTranscode(transcode) != null
