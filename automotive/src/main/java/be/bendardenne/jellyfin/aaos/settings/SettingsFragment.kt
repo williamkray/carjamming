@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import androidx.preference.DropDownPreference
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.LOGOUT_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMusicService
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
@@ -19,6 +20,9 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.ServerType
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TAB_LABELS
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
+import be.bendardenne.jellyfin.aaos.parseLibraryTab
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,10 +51,63 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
+        val librariesStatus = findPreference<Preference>("tab_libraries_status")!!
+        if (viewModel.serverType() == ServerType.JELLYFIN) {
+            librariesStatus.onPreferenceClickListener = Preference.OnPreferenceClickListener {
+                if (viewModel.libraries.value is LibrariesState.Error) viewModel.refreshLibraries()
+                true
+            }
+            PREF_TABS.forEachIndexed { i, key ->
+                findPreference<DropDownPreference>(key)!!.setOnPreferenceChangeListener { _, value ->
+                    saveTabLabel(i, value as String)
+                    true
+                }
+            }
+            viewModel.refreshLibraries()
+        } else {
+            librariesStatus.isVisible = false
+        }
+
         val logout = findPreference<Preference>("logout")
         logout?.onPreferenceClickListener = Preference.OnPreferenceClickListener {
             logout()
             true
+        }
+    }
+
+    private fun saveTabLabel(tab: Int, value: String) {
+        val libraries = (viewModel.libraries.value as? LibrariesState.Loaded)?.libraries.orEmpty()
+        val editor = preferenceManager.sharedPreferences!!.edit()
+        val tabLibrary = parseLibraryTab(value)
+        val name = libraries.find { it.id == tabLibrary?.libraryId }?.name
+        if (name != null) editor.putString(PREF_TAB_LABELS[tab], name) else editor.remove(PREF_TAB_LABELS[tab])
+        editor.apply()
+    }
+
+    private fun showLibraries(state: LibrariesState) {
+        val status = findPreference<Preference>("tab_libraries_status")!!
+        status.isVisible = state !is LibrariesState.Loaded
+        status.setTitle(
+            if (state is LibrariesState.Error) R.string.libraries_error else R.string.libraries_loading
+        )
+
+        val names = TabEntryNames(
+            getString(R.string.tab_library_offline),
+            getString(R.string.tab_library_not_found)
+        )
+        val prefs = preferenceManager.sharedPreferences!!
+        PREF_TABS.forEachIndexed { i, key ->
+            val pref = findPreference<DropDownPreference>(key)!!
+            val (entries, values) = TabEntries.build(
+                resources.getStringArray(R.array.tabView).toList(),
+                resources.getStringArray(R.array.tabViewValues).toList(),
+                state,
+                pref.value,
+                prefs.getString(PREF_TAB_LABELS[i], null),
+                names
+            )
+            pref.entries = entries.toTypedArray()
+            pref.entryValues = values.toTypedArray()
         }
     }
 
@@ -74,6 +131,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        if (viewModel.serverType() == ServerType.JELLYFIN) {
+            viewModel.libraries.observe(viewLifecycleOwner, ::showLibraries)
+        }
 
         viewModel.logUploadStatus.observe(viewLifecycleOwner) { status ->
             Snackbar.make(view, status, Snackbar.LENGTH_LONG).show()

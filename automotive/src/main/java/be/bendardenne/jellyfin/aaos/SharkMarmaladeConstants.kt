@@ -19,4 +19,8 @@ object SharkMarmaladeConstants {
     const val PLAY = "Play"
 
     val PREF_TABS = listOf("tab_1", "tab_2", "tab_3", "tab_4")
+    val PREF_TAB_LABELS = listOf("tab_1_label", "tab_2_label", "tab_3_label", "tab_4_label")
+
+    const val LIBRARY_PREF_PREFIX = "library:"
+    const val LIBRARY_TAB_PREFIX = "LIBRARY_TAB:"
 }

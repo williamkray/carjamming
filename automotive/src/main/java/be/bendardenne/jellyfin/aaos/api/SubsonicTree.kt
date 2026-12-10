@@ -28,6 +28,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
@@ -110,6 +111,7 @@ class SubsonicTree(
             ALBUMS_AZ -> itemFactory.albumsAz()
             RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
             else -> when {
+                id.startsWith(LIBRARY_TAB_PREFIX) -> null
                 id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX) ->
                     itemFactory.letterFolder(id)
 
@@ -133,7 +135,7 @@ class SubsonicTree(
 
     override suspend fun getChildren(id: String): List<MediaItem> {
         return when (id) {
-            ROOT_ID -> BrowseTabs.selected(context).map { getItem(it) }
+            ROOT_ID -> BrowseTabs.selected(context, false).map { getItem(it) }
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourites()
@@ -143,6 +145,7 @@ class SubsonicTree(
             ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX) { loadAlbumLetters() }
             RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
             else -> when {
+                id.startsWith(LIBRARY_TAB_PREFIX) -> emptyList()
                 id.startsWith(ARTISTS_AZ_PREFIX) ->
                     getLetter(id.removePrefix(ARTISTS_AZ_PREFIX)) { artistLetters ?: loadArtistLetters() }
 

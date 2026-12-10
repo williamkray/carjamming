@@ -45,6 +45,10 @@
             android:summary="%s"
             android:defaultValue="playlists"
             />
+        <Preference
+            android:key="tab_libraries_status"
+            android:persistent="false"
+            />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/playback">
