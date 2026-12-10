@@ -15,9 +15,13 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.LibraryMode
+import be.bendardenne.jellyfin.aaos.LibraryTab
 import be.bendardenne.jellyfin.aaos.R
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.auth
+import be.bendardenne.jellyfin.aaos.parseLibraryTab
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +60,9 @@ class JellyfinTree(
         .maximumSize(1000)
         .build()
 
+    @Volatile
+    private var libraryIds: Set<String>? = null
+
     override fun onLogin() {
         jellyfinApi.auth(accountManager)
     }
@@ -69,7 +76,9 @@ class JellyfinTree(
                 RANDOM_ALBUMS -> itemFactory.randomAlbums()
                 FAVOURITES -> itemFactory.favourites()
                 PLAYLISTS -> itemFactory.playlists()
-                else -> {
+                else -> if (id.startsWith(LIBRARY_TAB_PREFIX)) {
+                    itemFactory.libraryTab(id, BrowseTabs.libraryLabel(context, id) ?: context.getString(R.string.library))
+                } else {
                     val response = jellyfinApi.libraryApi.getItem(id.toUUID())
                     mapper.create(response.content)
                 }
@@ -83,14 +92,47 @@ class JellyfinTree(
 
     override suspend fun getChildren(id: String): List<MediaItem> = withContext(Dispatchers.IO) {
         when (id) {
-            ROOT_ID -> BrowseTabs.selected(context).map { getItem(it) }
+            ROOT_ID -> existingTabs(BrowseTabs.selected(context, true))
+                .ifEmpty { BrowseTabs.resolve(emptyList(), false) }
+                .map { getItem(it) }
 
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourite()
             PLAYLISTS -> getPlaylists()
-            else -> getItemChildren(id)
+            else -> parseLibraryTab(id)?.let { getLibraryTab(it) } ?: getItemChildren(id)
         }
+    }
+
+    // Tabs of deleted libraries are dropped; if the libraries can't be loaded, all tabs are kept.
+    private suspend fun existingTabs(tabs: List<String>): List<String> {
+        val wanted = tabs.mapNotNull { parseLibraryTab(it)?.libraryId }
+        if (wanted.isEmpty()) return tabs
+
+        val known = libraryIds?.takeIf { it.containsAll(wanted) } ?: try {
+            loadLibraries(jellyfinApi).map { it.id }.toSet().also { libraryIds = it }
+        } catch (e: Exception) {
+            Log.w(LOG_MARKER, "Could not load the libraries", e)
+            return tabs
+        }
+
+        return tabs.filter { tab -> parseLibraryTab(tab)?.libraryId.let { it == null || it in known } }
+    }
+
+    private suspend fun getLibraryTab(tab: LibraryTab): List<MediaItem> = when (tab.mode) {
+        LibraryMode.ALBUMS -> getLibraryAlbums(tab.libraryId)
+    }
+
+    private suspend fun getLibraryAlbums(libraryId: String): List<MediaItem> {
+        val response = jellyfinApi.libraryApi.getItems(
+            parentId = libraryId.toUUID(),
+            recursive = true,
+            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+            sortBy = listOf(ItemSortBy.SORT_NAME),
+            limit = 500
+        )
+
+        return response.content.items.map { cache(it) }
     }
 
     private fun cache(
@@ -294,5 +336,6 @@ class JellyfinTree(
      */
     override fun evictCache() {
         mediaItems.invalidateAll()
+        libraryIds = null
     }
 }

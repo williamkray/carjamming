@@ -19,6 +19,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
@@ -82,7 +83,7 @@ class SubsonicTree(
             RANDOM_ALBUMS -> itemFactory.randomAlbums()
             FAVOURITES -> itemFactory.favourites()
             PLAYLISTS -> itemFactory.playlists()
-            else -> fetchItemFromSubsonic(id)
+            else -> if (id.startsWith(LIBRARY_TAB_PREFIX)) null else fetchItemFromSubsonic(id)
         }
 
         if (item != null) {
@@ -95,12 +96,12 @@ class SubsonicTree(
 
     override suspend fun getChildren(id: String): List<MediaItem> {
         return when (id) {
-            ROOT_ID -> BrowseTabs.selected(context).map { getItem(it) }
+            ROOT_ID -> BrowseTabs.selected(context, false).map { getItem(it) }
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourites()
             PLAYLISTS -> getPlaylists()
-            else -> getItemChildren(id)
+            else -> if (id.startsWith(LIBRARY_TAB_PREFIX)) emptyList() else getItemChildren(id)
         }
     }
 

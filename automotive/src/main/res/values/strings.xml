@@ -29,6 +29,10 @@
     <string name="tab_2">Tab 2</string>
     <string name="tab_3">Tab 3</string>
     <string name="tab_4">Tab 4</string>
+    <string name="libraries_loading">Loading libraries…</string>
+    <string name="libraries_error">Couldn\'t load libraries. Tap to retry.</string>
+    <string name="tab_library_offline">%1$s (offline)</string>
+    <string name="tab_library_not_found">%1$s (not found)</string>
     <string name="app_version">App version</string>
     <string name="album_behaviour">Album behaviour</string>
     <string name="upload_logs">Upload logs to Jellyfin server</string>

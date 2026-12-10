@@ -64,6 +64,10 @@ class MediaItemFactory(private val context: Context) {
         return albumCategory(RANDOM_ALBUMS, "Random", "casino")
     }
 
+    fun libraryTab(id: String, label: String): MediaItem {
+        return albumCategory(id, label, "playlists")
+    }
+
     private fun albumCategory(id: String, label: String, icon: String): MediaItem {
         val extras = Bundle()
         extras.putInt(
