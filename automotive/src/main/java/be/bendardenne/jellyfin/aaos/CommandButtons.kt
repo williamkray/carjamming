@@ -9,6 +9,7 @@ import androidx.media3.common.Player.REPEAT_MODE_ONE
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
+import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.MARK_PLAYED_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.REPEAT_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SHUFFLE_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SKIP_BACK_COMMAND
@@ -73,7 +74,13 @@ object CommandButtons {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-        return ImmutableList.of(back, forward, speedButton, shuffle, repeat)
+        val markPlayed = CommandButton.Builder(CommandButton.ICON_CHECK_CIRCLE_UNFILLED)
+            .setDisplayName("Mark as played")
+            .setSessionCommand(SessionCommand(MARK_PLAYED_COMMAND, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        return ImmutableList.of(back, forward, speedButton, markPlayed, shuffle, repeat)
     }
 
 }

@@ -39,7 +39,8 @@ class ProgressSchedule(
 class PlaybackReporter(
     private val positions: ResumePositions,
     private val treeProvider: () -> MediaTree,
-    private val onResumeChanged: () -> Unit
+    private val onResumeChanged: () -> Unit,
+    private val onMarkedPlayed: () -> Unit
 ) {
     private val schedule = ProgressSchedule()
     private var currentPlaybackTime: Long = 0
@@ -88,6 +89,17 @@ class PlaybackReporter(
                 LOG_MARKER,
                 "Cannot resume at $intendedStartMs, not reporting progress for this item"
             )
+        }
+    }
+
+    fun markPlayed(item: MediaItem) {
+        suppressed = true
+        SuspendToFutureAdapter.launchFuture {
+            val tree = treeProvider()
+            tree.reportPlaybackStopped(item, 0)
+            tree.markPlayed(item)
+            onResumeChanged()
+            onMarkedPlayed()
         }
     }
 

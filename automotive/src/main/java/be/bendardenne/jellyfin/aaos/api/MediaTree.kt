@@ -11,6 +11,7 @@ interface MediaTree {
     suspend fun reportPlaybackStart(mediaItem: MediaItem)
     suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long)
     suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean)
+    suspend fun markPlayed(mediaItem: MediaItem)
     fun evictCache()
     fun onLogin()
 }

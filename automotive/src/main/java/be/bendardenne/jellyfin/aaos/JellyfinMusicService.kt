@@ -49,7 +49,8 @@ class JellyfinMusicService : MediaLibraryService() {
     private val reporter = PlaybackReporter(
         resumePositions,
         { mediaTreeFactory.getTree() },
-        ::refreshLibraryTabs
+        ::refreshLibraryTabs,
+        { callback.refreshBookFolders() }
     )
 
     private lateinit var playbackPoll: Runnable;
@@ -141,6 +142,19 @@ class JellyfinMusicService : MediaLibraryService() {
         BrowseTabs.selected(this, true)
             .filter { it.startsWith(LIBRARY_TAB_PREFIX) }
             .forEach { mediaLibrarySession.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+    }
+
+    fun markCurrentPlayed() {
+        val player = mediaLibrarySession.player
+        val item = player.currentMediaItem?.takeIf(Resumable::isResumable) ?: return
+        reporter.markPlayed(item)
+        resumePositions.record(item.mediaId, 0, null)
+        when {
+            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+            player.isCurrentMediaItemSeekable && player.duration != C.TIME_UNSET &&
+                player.repeatMode != Player.REPEAT_MODE_ONE -> player.seekTo(player.duration)
+            else -> player.pause()
+        }
     }
 
     private fun resetIfResumable(item: MediaItem) {
