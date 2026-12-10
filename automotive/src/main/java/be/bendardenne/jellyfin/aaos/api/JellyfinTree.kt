@@ -327,9 +327,11 @@ class JellyfinTree(
             return block(null)
         }
 
-        return known
-            .filter { it.type == CollectionType.MUSIC && it.id !in disabled }
-            .flatMap { block(it.id.toUUID()) }
+        val music = known.filter { it.type == CollectionType.MUSIC && it.id !in disabled }
+        if (music.isEmpty() && musicOnly && disabled.isEmpty()) {
+            return block(null)
+        }
+        return music.flatMap { block(it.id.toUUID()) }
     }
 
     /** [perLibrary], merged in [order] when several libraries were queried. */

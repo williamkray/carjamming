@@ -104,8 +104,9 @@ class ResilientMediaTree(
 
     override suspend fun markPlayed(mediaItem: MediaItem) = tree().markPlayed(mediaItem)
 
-    override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> =
-        try {
+    override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> {
+        if (!online.value) return items
+        return try {
             tree().withPlayableStreams(items)
         } catch (e: CancellationException) {
             throw e
@@ -113,6 +114,7 @@ class ResilientMediaTree(
             Log.w(LOG_MARKER, "Could not check the streams, playing the items as is", e)
             items
         }
+    }
 
     override fun evictCache() {
         tree().evictCache()

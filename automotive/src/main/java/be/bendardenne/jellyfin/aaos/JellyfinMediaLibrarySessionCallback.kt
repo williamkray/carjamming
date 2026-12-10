@@ -404,11 +404,13 @@ class JellyfinMediaLibrarySessionCallback(
             return SuspendToFutureAdapter.launchFuture {
                 // Failing leaves the current queue alone.
                 playFromVoice(mediaSession, it)?.let { queue -> withPlayableStreams(queue) }
+                    ?.also { saved -> savePlaylist(saved.mediaItems) }
                     ?: throw IllegalStateException("Resumed the current queue")
             }
         }
         return reported("onSetMediaItems") {
             withPlayableStreams(queueFor(mediaSession, mediaItems, startIndex, startPositionMs))
+                .also { savePlaylist(it.mediaItems) }
         }
     }
 
@@ -430,7 +432,6 @@ class JellyfinMediaLibrarySessionCallback(
             check(tracks.isNotEmpty()) { "No tracks to play in ${playAll.parentId}" }
             mediaSession.player.shuffleModeEnabled = playAll.shuffle
             mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
-            savePlaylist(tracks)
             // INDEX_UNSET starts at the first track of the shuffled order.
             val start = if (playAll.shuffle) C.INDEX_UNSET else 0
             val startMs = if (playAll.shuffle) C.TIME_UNSET else resumeStart(tracks.firstOrNull(), C.TIME_UNSET)
@@ -452,7 +453,6 @@ class JellyfinMediaLibrarySessionCallback(
             if (Resumable.isResumable(tracks.getOrNull(start))) {
                 mediaSession.player.shuffleModeEnabled = false
             }
-            savePlaylist(tracks)
             return MediaSession.MediaItemsWithStartPosition(
                 tracks, start, resumeStart(tracks.getOrNull(start), startPositionMs)
             )
@@ -471,7 +471,6 @@ class JellyfinMediaLibrarySessionCallback(
                 index,
                 resumeStart(resolvedItems.getOrNull(index), startPositionMs)
             )
-            savePlaylist(resolvedItems)
             return mediaItemsWithStartPosition
         }
 
@@ -485,7 +484,6 @@ class JellyfinMediaLibrarySessionCallback(
             index,
             resumeStart(resolvedItems.getOrNull(index), startPositionMs)
         )
-        savePlaylist(resolvedItems)
         return mediaItemsWithStartPosition
     }
 
@@ -552,7 +550,6 @@ class JellyfinMediaLibrarySessionCallback(
 
         mediaSession.player.shuffleModeEnabled = result.shuffle
         mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
-        savePlaylist(result.tracks)
         return MediaSession.MediaItemsWithStartPosition(
             result.tracks,
             result.startIndex,
