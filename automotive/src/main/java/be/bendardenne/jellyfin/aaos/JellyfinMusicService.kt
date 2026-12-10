@@ -5,9 +5,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -21,6 +21,7 @@ import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.PLAYLIST_INDEX_PREF
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.PLAYLIST_TRACK_POSITION_MS_PREF
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.api.JellyfinTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
@@ -44,8 +45,12 @@ class JellyfinMusicService : MediaLibraryService() {
     private lateinit var callback: JellyfinMediaLibrarySessionCallback
 
     private val handler: Handler = Handler(Looper.getMainLooper())
-    private var currentPlaybackTime: Long = 0;
-    private var currentTrack: MediaItem? = null;
+    val resumePositions = ResumePositions()
+    private val reporter = PlaybackReporter(
+        resumePositions,
+        { mediaTreeFactory.getTree() },
+        ::refreshLibraryTabs
+    )
 
     private lateinit var playbackPoll: Runnable;
 
@@ -58,9 +63,37 @@ class JellyfinMusicService : MediaLibraryService() {
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
-
-                SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
                 callback.applyControls(mediaLibrarySession)
+            }
+            reporter.onEvents(player, events)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem == null || (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                        reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+            ) return
+            val start = ResumePolicy.startPositionMs(mediaItem, C.TIME_UNSET, resumePositions)
+            if (start != C.TIME_UNSET) {
+                mediaLibrarySession.player.seekTo(start)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                mediaLibrarySession.player.currentMediaItem?.let(::resetIfResumable)
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                oldPosition.mediaItem?.let(::resetIfResumable)
+            }
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                reporter.onSeek()
             }
         }
     }
@@ -104,16 +137,32 @@ class JellyfinMusicService : MediaLibraryService() {
         }
     }
 
+    private fun refreshLibraryTabs() {
+        BrowseTabs.selected(this, true)
+            .filter { it.startsWith(LIBRARY_TAB_PREFIX) }
+            .forEach { mediaLibrarySession.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+    }
+
+    private fun resetIfResumable(item: MediaItem) {
+        if (Resumable.isResumable(item)) {
+            resumePositions.record(item.mediaId, 0, null)
+        }
+    }
+
     private fun pollForPlaybackStatus(player: ExoPlayer) {
         // Repeatedly poll the player for current elapsed playback time
         // We need this to report elapsed time on playback stop, which is needed for scrobbling.
         playbackPoll = Runnable {
-            if (player.isPlaying) {
-                currentPlaybackTime = player.currentPosition
-                currentTrack = player.currentMediaItem
+            reporter.onTick(player)
 
+            if (player.isPlaying) {
+                if (!reporter.isSuppressed) {
+                    player.currentMediaItem?.takeIf(Resumable::isResumable)?.let {
+                        resumePositions.record(it.mediaId, player.currentPosition, it.mediaMetadata.durationMs)
+                    }
+                }
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
-                    putLong(PLAYLIST_TRACK_POSITION_MS_PREF, currentPlaybackTime)
+                    putLong(PLAYLIST_TRACK_POSITION_MS_PREF, player.currentPosition)
                 }
             }
 
@@ -143,8 +192,7 @@ class JellyfinMusicService : MediaLibraryService() {
         val player = mediaLibrarySession.player
         player.stop()
         player.clearMediaItems()
-        currentTrack = null
-        currentPlaybackTime = 0
+        reporter.reset()
 
         // Drop the persisted queue so it is not restored for the next user.
         PreferenceManager.getDefaultSharedPreferences(this).edit {
@@ -172,26 +220,5 @@ class JellyfinMusicService : MediaLibraryService() {
 
         // Trigger a refresh upon login.
         mediaLibrarySession.notifyChildrenChanged(ROOT_ID, 4, null)
-    }
-
-    private suspend fun reportPlayback(player: Player) {
-        val exoPlayer = player as ExoPlayer
-        val mediaTree = mediaTreeFactory.getTree()
-
-        if (currentTrack != null) {
-            Log.i(LOG_MARKER, "Reporting playback stopped: ${currentPlaybackTime}")
-            mediaTree.reportPlaybackStopped(currentTrack!!, currentPlaybackTime)
-        }
-
-        if (player.currentMediaItem != null) {
-            val format = exoPlayer.audioFormat
-            val formatString = "${format?.containerMimeType} at ${format?.averageBitrate} bps"
-
-            Log.i(
-                LOG_MARKER,
-                "Playing $formatString: ${exoPlayer.currentMediaItem?.localConfiguration?.uri}"
-            )
-            mediaTree.reportPlaybackStart(player.currentMediaItem!!)
-        }
     }
 }

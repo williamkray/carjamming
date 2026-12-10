@@ -41,8 +41,10 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackOrder
+import org.jellyfin.sdk.model.api.PlaybackProgressInfo
 import org.jellyfin.sdk.model.api.PlaybackStartInfo
 import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.RepeatMode
@@ -140,8 +142,35 @@ class JellyfinTree(
     private suspend fun getLibraryTab(tab: LibraryTab): List<MediaItem> = when (tab.mode) {
         LibraryMode.ALBUMS -> getLibraryAlbums(tab.libraryId)
         LibraryMode.NEWEST, LibraryMode.ORDERED -> {
-            bookDtos(tab.mode, tab.libraryId, topLevel = true).map { cache(it, book = BookContext(tab.mode, null, null)) }
+            val folders = bookDtos(tab.mode, tab.libraryId, topLevel = true)
+                .map { cache(it, book = BookContext(tab.mode, null, null)) }
+            continueListening(tab) + folders
         }
+    }
+
+    private suspend fun continueListening(tab: LibraryTab): List<MediaItem> = try {
+        val group = context.getString(R.string.continue_listening)
+        val dtos = jellyfinApi.libraryApi.getResumeItems(
+            parentId = tab.libraryId.toUUID(),
+            mediaTypes = listOf(MediaType.AUDIO),
+            includeItemTypes = listOf(BaseItemKind.AUDIO_BOOK, BaseItemKind.AUDIO),
+            limit = 10,
+            enableUserData = true,
+            fields = listOf(ItemFields.PARENT_ID)
+        ).content.items
+
+        coroutineScope {
+            dtos.map { dto ->
+                async {
+                    val ancestors = jellyfinApi.libraryApi.getAncestors(dto.id).content
+                    val root = pickBookRoot(ancestors.map { it.id.toString() }, tab.libraryId)
+                    cache(dto, group, book = BookContext(tab.mode, root, root?.let { ancestors.firstOrNull()?.name }))
+                }
+            }.awaitAll()
+        }
+    } catch (e: Exception) {
+        Log.w(LOG_MARKER, "Could not load the items to continue", e)
+        emptyList()
     }
 
     private suspend fun bookDtos(mode: LibraryMode, folderId: String, topLevel: Boolean = false): List<BaseItemDto> {
@@ -387,6 +416,25 @@ class JellyfinTree(
             )
         } catch (e: Exception) {
             Log.e(LOG_MARKER, "Error reporting playback stopped to Jellyfin", e)
+        }
+    }
+
+    override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean): Unit = withContext(Dispatchers.IO) {
+        try {
+            jellyfinApi.sessionApi.reportPlaybackProgress(
+                PlaybackProgressInfo(
+                    itemId = mediaItem.mediaId.toUUID(),
+                    positionTicks = 10000 * positionMs,
+                    isPaused = isPaused,
+                    isMuted = false,
+                    playMethod = PlayMethod.DIRECT_PLAY, // Not accurate
+                    repeatMode = RepeatMode.REPEAT_NONE, // Not accurate
+                    playbackOrder = PlaybackOrder.DEFAULT, // Not accurate
+                    canSeek = true,
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Error reporting playback progress to Jellyfin", e)
         }
     }
 
