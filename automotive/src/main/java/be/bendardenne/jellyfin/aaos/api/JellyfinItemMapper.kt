@@ -122,8 +122,8 @@ class JellyfinItemMapper(
         val hls = hlsTranscode(factory.preferredTranscode())
         val audioStream = api.audioApi.getUniversalAudioStreamUrl(
             dto.id,
-            // Forces a transcode, except for MPEG-TS audio files, which would direct-stream.
-            container = if (hls != null) listOf("ts") else allowedContainers,
+            // Without containers, the server has no direct-play profile and always transcodes.
+            container = if (hls != null) emptyList() else allowedContainers,
             audioBitRate = bitrate ?: hls?.bitrate,
             maxStreamingBitrate = bitrate,
             transcodingContainer = hls?.container ?: "mp3",
