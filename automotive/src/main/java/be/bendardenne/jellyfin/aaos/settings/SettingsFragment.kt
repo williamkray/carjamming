@@ -17,6 +17,7 @@ import be.bendardenne.jellyfin.aaos.JellyfinMusicService
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import kotlinx.coroutines.launch
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.R
@@ -24,9 +25,12 @@ import be.bendardenne.jellyfin.aaos.ServerType
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TAB_LABELS
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.parseLibraryTab
+import androidx.preference.SwitchPreferenceCompat
+import be.bendardenne.jellyfin.aaos.libraryEnabledKey
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
+import org.jellyfin.sdk.model.api.CollectionType
 
 @AndroidEntryPoint
 class SettingsFragment : PreferenceFragmentCompat() {
@@ -67,6 +71,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
             viewModel.refreshLibraries()
         } else {
             librariesStatus.isVisible = false
+            findPreference<PreferenceCategory>("libraries")!!.isVisible = false
         }
 
         val logout = findPreference<Preference>("logout")
@@ -122,6 +127,23 @@ class SettingsFragment : PreferenceFragmentCompat() {
             pref.entryValues = values.toTypedArray()
             pref.summaryProvider = tabSummary
         }
+
+        showMusicLibraries(state)
+    }
+
+    private fun showMusicLibraries(state: LibrariesState) {
+        val category = findPreference<PreferenceCategory>("libraries")!!
+        category.removeAll()
+        if (state is LibrariesState.Loaded) {
+            state.libraries.filter { it.type == CollectionType.MUSIC }.forEach { library ->
+                category.addPreference(SwitchPreferenceCompat(requireContext()).apply {
+                    key = libraryEnabledKey(library.id)
+                    title = library.name
+                    setDefaultValue(true)
+                })
+            }
+        }
+        category.isVisible = category.preferenceCount > 0
     }
 
     private fun logout() {
