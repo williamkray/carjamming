@@ -45,6 +45,7 @@ object ShuffleStore {
         context: Context,
         player: ExoPlayer,
         items: List<MediaItem>,
+        allowShuffle: Boolean,
         onRestored: () -> Unit
     ) {
         val size = items.size
@@ -62,7 +63,7 @@ object ShuffleStore {
                     player.getMediaItemAt(size - 1).mediaId != items.last().mediaId
                 ) return
                 player.setShuffleOrder(DefaultShuffleOrder(order, System.nanoTime()))
-                player.shuffleModeEnabled = enabled
+                player.shuffleModeEnabled = enabled && allowShuffle
                 onRestored()
             }
         })

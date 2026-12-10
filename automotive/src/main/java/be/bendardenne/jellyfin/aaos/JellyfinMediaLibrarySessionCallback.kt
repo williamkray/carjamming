@@ -439,6 +439,9 @@ class JellyfinMediaLibrarySessionCallback(
                 start = 0
             }
             check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
+            if (Resumable.isResumable(tracks.getOrNull(start))) {
+                mediaSession.player.shuffleModeEnabled = false
+            }
             savePlaylist(tracks)
             return MediaSession.MediaItemsWithStartPosition(
                 tracks, start, resumeStart(tracks.getOrNull(start), startPositionMs)
@@ -575,9 +578,9 @@ class JellyfinMediaLibrarySessionCallback(
             if (saved != null && !finished && saved.mediaItems.isNotEmpty() &&
                 saved.mediaItems.all { it.mediaMetadata.isPlayable == true }
             ) {
-                return VoiceResult(
-                    saved.mediaItems, saved.startIndex, player.shuffleModeEnabled, saved.startPositionMs
-                )
+                val shuffle = player.shuffleModeEnabled &&
+                        !Resumable.isResumable(saved.mediaItems.getOrNull(saved.startIndex))
+                return VoiceResult(saved.mediaItems, saved.startIndex, shuffle, saved.startPositionMs)
             }
         }
         return voiceSearch.shuffleLibrary()
@@ -693,7 +696,8 @@ class JellyfinMediaLibrarySessionCallback(
             val queue = withPlayableStreams(savedQueue())
             val player = mediaSession.player as ExoPlayer
             if (isForPlayback && queue.mediaItems.isNotEmpty()) {
-                ShuffleStore.restoreWhenLoaded(service, player, queue.mediaItems) {
+                val spoken = Resumable.isResumable(queue.mediaItems.getOrNull(queue.startIndex))
+                ShuffleStore.restoreWhenLoaded(service, player, queue.mediaItems, allowShuffle = !spoken) {
                     mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(player))
                 }
             }
