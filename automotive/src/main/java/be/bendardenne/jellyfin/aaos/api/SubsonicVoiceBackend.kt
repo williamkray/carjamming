@@ -4,6 +4,7 @@ import androidx.media3.common.MediaItem
 import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.voice.VoiceCandidate
 import be.bendardenne.jellyfin.aaos.voice.VoiceFocus
+import be.bendardenne.jellyfin.aaos.voice.VoicePlan
 import be.bendardenne.jellyfin.aaos.voice.VoiceRanker
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import dev.zt64.subsonic.api.model.Genre
@@ -61,7 +62,7 @@ class SubsonicVoiceBackend(
                 VoiceFocus.GENRE -> allGenres().filter { contains(it.name, term) }
                     .map { VoiceCandidate(it.name, VoiceFocus.GENRE, it.name) }
 
-                VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN -> emptyList()
+                VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN, VoiceFocus.CONTINUE -> emptyList()
             }
         }
 
@@ -106,6 +107,8 @@ class SubsonicVoiceBackend(
 
     // No Books libraries on Subsonic: never reached.
     override suspend fun spokenMode(libraryId: String, hint: LibraryMode?) = LibraryMode.ORDERED
+
+    override suspend fun resumeTarget(hint: LibraryMode?): VoicePlan.Spoken? = null
 
     private suspend fun randomSongs(
         limit: Int,

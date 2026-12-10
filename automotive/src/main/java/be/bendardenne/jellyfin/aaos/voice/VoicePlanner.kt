@@ -90,7 +90,7 @@ class VoicePlanner(private val backend: VoiceSearchBackend) {
                 VoiceFocus.ANY -> listOf(
                     VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK, VoiceFocus.SPOKEN
                 )
-                VoiceFocus.FAVOURITES -> emptyList()
+                VoiceFocus.FAVOURITES, VoiceFocus.CONTINUE -> emptyList()
                 else -> listOf(focus)
             }
             kinds.map { kind -> async { tolerantSearch(term, kind) } }.awaitAll().flatten()

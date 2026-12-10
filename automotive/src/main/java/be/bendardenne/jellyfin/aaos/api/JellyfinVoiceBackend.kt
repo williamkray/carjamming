@@ -6,6 +6,7 @@ import be.bendardenne.jellyfin.aaos.LibraryTab
 import be.bendardenne.jellyfin.aaos.voice.SpokenMode
 import be.bendardenne.jellyfin.aaos.voice.VoiceCandidate
 import be.bendardenne.jellyfin.aaos.voice.VoiceFocus
+import be.bendardenne.jellyfin.aaos.voice.VoicePlan
 import be.bendardenne.jellyfin.aaos.voice.VoiceRanker
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import kotlinx.coroutines.Dispatchers
@@ -24,8 +25,11 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.serializer.toUUID
+import java.time.LocalDateTime
 
 /**
  * One per request: the Books libraries and their shows or books are fetched once.
@@ -56,7 +60,7 @@ class JellyfinVoiceBackend(
                 VoiceFocus.TRACK -> items(term, BaseItemKind.AUDIO)
                 VoiceFocus.GENRE -> genres(term)
                 VoiceFocus.SPOKEN -> allBookRoots().filter { VoiceRanker.matchScore(term, it.name) > 0 }
-                VoiceFocus.ANY, VoiceFocus.FAVOURITES -> emptyList()
+                VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.CONTINUE -> emptyList()
             }
         }
 
@@ -88,9 +92,37 @@ class JellyfinVoiceBackend(
         }
     }
 
-    override suspend fun spokenMode(libraryId: String, hint: LibraryMode?): LibraryMode {
-        val tabModes = bookTabs().filter { it.libraryId == libraryId }.map { it.mode }
-        return SpokenMode.resolve(tabModes, hint, allLibraries().find { it.id == libraryId }?.name)
+    override suspend fun spokenMode(libraryId: String, hint: LibraryMode?): LibraryMode =
+        SpokenMode.resolve(tabModes(libraryId), hint, allLibraries().find { it.id == libraryId }?.name)
+
+    private fun tabModes(libraryId: String) = bookTabs().filter { it.libraryId == libraryId }.map { it.mode }
+
+    override suspend fun resumeTarget(hint: LibraryMode?): VoicePlan.Spoken? = withContext(Dispatchers.IO) {
+        // A library without tabs plays as its name says.
+        fun modes(lib: LibraryInfo) =
+            tabModes(lib.id).ifEmpty { listOf(SpokenMode.resolve(emptyList(), null, lib.name)) }
+        val libraries = allLibraries().filter { it.type == CollectionType.BOOKS && (hint == null || hint in modes(it)) }
+        val (lib, item) = coroutineScope {
+            libraries.map { lib ->
+                async {
+                    api.libraryApi.getResumeItems(
+                        parentId = lib.id.toUUID(),
+                        limit = 1,
+                        mediaTypes = listOf(MediaType.AUDIO),
+                        includeItemTypes = listOf(BaseItemKind.AUDIO_BOOK, BaseItemKind.AUDIO),
+                        enableUserData = true,
+                        fields = listOf(ItemFields.PARENT_ID),
+                    ).content.items.firstOrNull()?.let { lib to it }
+                }
+            }.awaitAll()
+        }.filterNotNull().maxByOrNull { it.second.userData?.lastPlayedDate ?: LocalDateTime.MIN }
+            ?: return@withContext null
+
+        val ancestors = api.libraryApi.getAncestors(item.id).content.map { it.id.toString() }
+        val itemId = item.id.toString()
+        // A single-file book at the top level is its own root.
+        val root = pickBookRoot(ancestors, lib.id) ?: return@withContext VoicePlan.Spoken(lib.id, itemId, hint, false)
+        VoicePlan.Spoken(lib.id, root, hint, false, startId = itemId, folderId = item.parentId?.toString() ?: root)
     }
 
     private suspend fun items(term: String, kind: BaseItemKind): List<VoiceCandidate> =

@@ -831,4 +831,64 @@ class VoiceQueryTest {
         val track = VoiceCandidate("t", VoiceFocus.TRACK, "The Daily Grind")
         assertEquals(VoicePlan.Spoken("lib", "d", null, false), choose(req("the daily"), listOf(track, daily)))
     }
+
+    private fun continueReading(query: String, hint: LibraryMode?) =
+        VoiceRequest(query, VoiceFocus.CONTINUE, spokenMode = hint)
+
+    @Test
+    fun continue_phrasings() {
+        val cases = mapOf(
+            "resume my audiobook" to LibraryMode.ORDERED,
+            "continue listening to my audio book" to LibraryMode.ORDERED,
+            "resume the book" to LibraryMode.ORDERED,
+            "continue my podcast" to LibraryMode.NEWEST,
+            "resume my episode" to LibraryMode.NEWEST,
+            "my audiobook" to LibraryMode.ORDERED,
+            "my podcasts" to LibraryMode.NEWEST,
+            "the podcast" to LibraryMode.NEWEST,
+            "play podcasts" to LibraryMode.NEWEST,
+            "audiobooks" to LibraryMode.ORDERED,
+            "resume podcast" to LibraryMode.NEWEST,
+        )
+        for ((q, hint) in cases) {
+            val query = q.removePrefix("play ")
+            assertEquals(q, listOf(continueReading(query, hint)), VoiceQueryParser.readings(q))
+        }
+    }
+
+    @Test
+    fun continue_bareIsUnspecified() {
+        for (q in listOf("continue listening", "resume", "continue playing", "continue")) {
+            assertEquals(q, listOf(VoiceRequest("")), VoiceQueryParser.readings(q))
+        }
+    }
+
+    @Test
+    fun continue_musicNameAddsAnAnyReading() {
+        val all = VoiceQueryParser.readings("continue playing master of puppets")
+        assertEquals(VoiceRequest("master of puppets", VoiceFocus.SPOKEN), all.first())
+        assertTrue(all.contains(VoiceRequest("master of puppets")))
+        assertTrue(VoiceQueryParser.readings("resume listening to my daily show").contains(VoiceRequest("daily show")))
+    }
+
+    @Test
+    fun continue_withTheAppLabel() {
+        assertEquals(
+            continueReading("resume my audiobook", LibraryMode.ORDERED),
+            parse("play resume my audiobook in shark marmalade", appLabel = "Shark Marmalade"),
+        )
+    }
+
+    @Test
+    fun continue_aNameIsThatShowOrBook() {
+        assertEquals(VoiceRequest("neuromancer", VoiceFocus.SPOKEN), parse("continue listening to neuromancer"))
+        assertEquals(show("daily"), parse("resume the daily podcast"))
+        assertEquals(book("martian"), parse("continue the martian audiobook"))
+    }
+
+    @Test
+    fun continue_notForOtherNames() {
+        assertEquals(VoiceRequest("my book of love"), parse("my book of love"))
+        assertEquals(VoiceRequest("podcast", VoiceFocus.PLAYLIST), parse("my podcast playlist"))
+    }
 }

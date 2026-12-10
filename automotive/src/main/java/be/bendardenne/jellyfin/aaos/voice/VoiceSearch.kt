@@ -50,8 +50,12 @@ class VoiceSearch(
         if (first.name.isBlank() && !first.isDecadeOnly) return VoiceOutcome.Unspecified(first.shuffle)
 
         val planner = VoicePlanner(backend)
-        val plan = if (first.focus == VoiceFocus.FAVOURITES) VoicePlan.Favourites(first.shuffle)
-        else planner.findPlan(readings)
+        val plan = when (first.focus) {
+            VoiceFocus.FAVOURITES -> VoicePlan.Favourites(first.shuffle)
+            VoiceFocus.CONTINUE -> backend.resumeTarget(first.spokenMode)
+                ?: return VoiceOutcome.Unspecified(first.shuffle)
+            else -> planner.findPlan(readings)
+        }
         planner.searchFailure?.let { Log.w(LOG_MARKER, "Voice search: a search failed", it) }
         if (plan == null) {
             // The item may be there: report the failure, not "not found".
