@@ -314,6 +314,7 @@ class MediaItemFactory(private val context: Context) {
             extras.putLong(RESUME_POSITION_MS, resumePositionMs)
         }
         extras.putBoolean(PLAYED, played)
+        putCompletion(extras, Completion.of(played, resumePositionMs, durationMs))
 
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
@@ -335,5 +336,19 @@ class MediaItemFactory(private val context: Context) {
             .setMediaMetadata(metadata)
             .setUri(streamUri)
             .build()
+    }
+
+    private fun putCompletion(extras: Bundle, completion: Completion) {
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_COMPLETION_STATUS,
+            when (completion.status) {
+                Completion.Status.NOT_PLAYED -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED
+                Completion.Status.PARTIALLY_PLAYED -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED
+                Completion.Status.FULLY_PLAYED -> MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED
+            }
+        )
+        completion.fraction?.let {
+            extras.putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, it)
+        }
     }
 }
