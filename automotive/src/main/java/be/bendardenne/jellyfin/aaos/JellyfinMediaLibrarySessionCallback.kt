@@ -34,6 +34,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_SPOKEN_SPEED
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.api.BOOK_QUEUE_PREFIX
 import be.bendardenne.jellyfin.aaos.api.MediaTree
@@ -67,6 +68,7 @@ class JellyfinMediaLibrarySessionCallback(
         const val SHUFFLE_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SHUFFLE"
         const val SKIP_BACK_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_BACK"
         const val SKIP_FORWARD_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SKIP_FORWARD"
+        const val SPEED_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SPEED"
 
         const val PLAYLIST_IDS_PREF = "playlistIds"
         const val PLAYLIST_INDEX_PREF = "playlistIndex"
@@ -138,6 +140,7 @@ class JellyfinMediaLibrarySessionCallback(
             .add(SessionCommand(SHUFFLE_COMMAND, Bundle()))
             .add(SessionCommand(SKIP_BACK_COMMAND, Bundle()))
             .add(SessionCommand(SKIP_FORWARD_COMMAND, Bundle()))
+            .add(SessionCommand(SPEED_COMMAND, Bundle()))
             .build()
 
         var playerCommands = defaults.availablePlayerCommands
@@ -154,6 +157,9 @@ class JellyfinMediaLibrarySessionCallback(
 
     /** Switches previous/next to −15 s / +30 s and back, depending on the current item. */
     fun applyControls(session: MediaSession) {
+        session.player.setPlaybackSpeed(
+            if (Resumable.isResumable(session.player.currentMediaItem)) savedSpeed() else 1f
+        )
         // Includes the media notification controller, which the platform session mirrors.
         session.connectedControllers.forEach {
             val result = connectionResult(session, it)
@@ -187,6 +193,9 @@ class JellyfinMediaLibrarySessionCallback(
         }
         return true
     }
+
+    private fun savedSpeed() = PreferenceManager.getDefaultSharedPreferences(service)
+        .getFloat(PREF_SPOKEN_SPEED, 1f)
 
     private fun skipBack(player: Player) = player.seekTo(SpokenControls.back(player.currentPosition))
 
@@ -324,10 +333,14 @@ class JellyfinMediaLibrarySessionCallback(
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
+                val start = resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId }
+                if (Resumable.isResumable(resolvedItems.getOrNull(start))) {
+                    mediaSession.player.shuffleModeEnabled = false
+                }
 
                 val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                     resolvedItems,
-                    resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId },
+                    start,
                     startPositionMs
                 )
                 savePlaylist(resolvedItems)
@@ -335,6 +348,9 @@ class JellyfinMediaLibrarySessionCallback(
             }
 
             val resolvedItems = resolveMediaItems(mediaItems)
+            if (Resumable.isResumable(resolvedItems.getOrNull(startIndex))) {
+                mediaSession.player.shuffleModeEnabled = false
+            }
             val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                 resolvedItems,
                 startIndex,
@@ -492,6 +508,18 @@ class JellyfinMediaLibrarySessionCallback(
             SHUFFLE_COMMAND -> {
                 session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
                 session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            SPEED_COMMAND -> {
+                if (Resumable.isResumable(session.player.currentMediaItem)) {
+                    val speed = PlaybackSpeed.next(session.player.playbackParameters.speed)
+                    PreferenceManager.getDefaultSharedPreferences(service).edit {
+                        putFloat(PREF_SPOKEN_SPEED, speed)
+                    }
+                    session.player.setPlaybackSpeed(speed)
+                    session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
+                }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
 
