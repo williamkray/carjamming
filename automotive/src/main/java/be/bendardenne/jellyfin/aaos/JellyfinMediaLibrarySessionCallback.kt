@@ -81,7 +81,10 @@ class JellyfinMediaLibrarySessionCallback(
     // Listener must be kept in a field to prevent GC (weak referenced by SharedPref.)
     private val prefListener: SharedPreferences.OnSharedPreferenceChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == PREF_ALBUM_BEHAVIOUR || key == PREF_BITRATE) {
+            if (key?.startsWith(PREF_LIBRARY_ENABLED_PREFIX) == true) {
+                Log.i(LOG_MARKER, "Library selection changed")
+                subscriptions.keys.forEach { invalidateAll(it) }
+            } else if (key == PREF_ALBUM_BEHAVIOUR || key == PREF_BITRATE) {
                 Log.i(LOG_MARKER, "Preferences invalidated")
 
                 // Clear the item cache on any setting impacting the media items.

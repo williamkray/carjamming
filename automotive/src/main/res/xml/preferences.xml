@@ -51,6 +51,10 @@
             />
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:key="libraries"
+        android:title="@string/libraries" />
+
     <PreferenceCategory android:title="@string/playback">
         <DropDownPreference
             android:key="bitrate"

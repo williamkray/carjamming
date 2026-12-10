@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
 import androidx.media3.common.Rating
 import be.bendardenne.jellyfin.aaos.BookOrder
 import be.bendardenne.jellyfin.aaos.BrowseTabs
+import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
@@ -23,6 +24,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LIBRARY_TAB_PREFIX
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.auth
 import be.bendardenne.jellyfin.aaos.parseLibraryTab
+import be.bendardenne.jellyfin.aaos.disabledLibraryIds
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +40,7 @@ import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.userDataApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
@@ -50,6 +53,7 @@ import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.RepeatMode
 import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.serializer.toUUID
+import java.util.UUID
 
 class JellyfinTree(
     private val context: Context,
@@ -66,9 +70,6 @@ class JellyfinTree(
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
         .maximumSize(1000)
         .build()
-
-    @Volatile
-    private var libraryIds: Set<String>? = null
 
     override fun onLogin() {
         jellyfinApi.auth(accountManager)
@@ -129,8 +130,9 @@ class JellyfinTree(
         val wanted = tabs.mapNotNull { parseLibraryTab(it)?.libraryId }
         if (wanted.isEmpty()) return tabs
 
-        val known = libraryIds?.takeIf { it.containsAll(wanted) } ?: try {
-            loadLibraries(jellyfinApi).map { it.id }.toSet().also { libraryIds = it }
+        val known = try {
+            libraries?.map { it.id }?.takeIf { it.containsAll(wanted) }
+                ?: loadLibraries(jellyfinApi).also { libraries = it }.map { it.id }
         } catch (e: Exception) {
             Log.w(LOG_MARKER, "Could not load the libraries", e)
             return tabs
@@ -233,24 +235,54 @@ class JellyfinTree(
         return item
     }
 
-    private suspend fun getLatestAlbums(): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getLatestMedia(
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            limit = maxItemsPerPage
-        )
+    @Volatile
+    private var libraries: List<LibraryInfo>? = null
 
-        return response.content.map { cache(it) }
+    /** Runs [block] once with no parent if every library is enabled, else once per enabled Music library. */
+    private suspend fun <T> perLibrary(block: suspend (parentId: UUID?) -> List<T>): List<T> {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context).all
+        val disabled = disabledLibraryIds(prefs)
+        if (disabled.isEmpty()) {
+            return block(null)
+        }
+
+        val known = try {
+            libraries ?: loadLibraries(jellyfinApi).also { libraries = it }
+        } catch (e: Exception) {
+            Log.w(LOG_MARKER, "Could not load the libraries", e)
+            return block(null)
+        }
+
+        return known
+            .filter { it.type == CollectionType.MUSIC && it.id !in disabled }
+            .flatMap { block(it.id.toUUID()) }
+    }
+
+    private suspend fun getLatestAlbums(): List<MediaItem> {
+        val albums = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getLatestMedia(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                fields = listOf(ItemFields.DATE_CREATED),
+                limit = maxItemsPerPage
+            ).content
+        }
+
+        return albums.sortedByDescending { it.dateCreated }.take(maxItemsPerPage).map { cache(it) }
     }
 
     private suspend fun getRandomAlbums(): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getItems(
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            recursive = true,
-            sortBy = listOf(ItemSortBy.RANDOM),
-            limit = maxItemsPerPage
-        )
+        val albums = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                recursive = true,
+                sortBy = listOf(ItemSortBy.RANDOM),
+                limit = maxItemsPerPage
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it) }
+        return albums.shuffled().take(maxItemsPerPage).map { cache(it) }
     }
 
     private suspend fun getPlaylists(): List<MediaItem> {
@@ -290,32 +322,38 @@ class JellyfinTree(
     }
 
     private suspend fun getArtistAlbums(id: String): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getItems(
-            sortBy = listOf(
-                ItemSortBy.PARENT_INDEX_NUMBER,
-                ItemSortBy.INDEX_NUMBER,
-                ItemSortBy.SORT_NAME
-            ),
-            recursive = true,
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            albumArtistIds = listOf(id.toUUID()),
-        )
+        val albums = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                sortBy = listOf(
+                    ItemSortBy.PARENT_INDEX_NUMBER,
+                    ItemSortBy.INDEX_NUMBER,
+                    ItemSortBy.SORT_NAME
+                ),
+                recursive = true,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                albumArtistIds = listOf(id.toUUID()),
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it) }
+        return albums.map { cache(it) }
     }
 
     private suspend fun getFavourite(): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getItems(
-            recursive = true,
-            filters = listOf(ItemFilter.IS_FAVORITE),
-            includeItemTypes = listOf(
-                BaseItemKind.AUDIO,
-                BaseItemKind.MUSIC_ALBUM,
-                BaseItemKind.MUSIC_ARTIST
-            )
-        )
+        val favourites = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                recursive = true,
+                filters = listOf(ItemFilter.IS_FAVORITE),
+                includeItemTypes = listOf(
+                    BaseItemKind.AUDIO,
+                    BaseItemKind.MUSIC_ALBUM,
+                    BaseItemKind.MUSIC_ARTIST
+                )
+            ).content.items
+        }
 
-        return response.content.items.map { cache(it, groupForItem(it), parent = FAVOURITES) }
+        return favourites.map { cache(it, groupForItem(it), parent = FAVOURITES) }
     }
 
     private fun groupForItem(dto: BaseItemDto): String = (
@@ -330,23 +368,29 @@ class JellyfinTree(
     override suspend fun search(query: String): List<MediaItem> = withContext(Dispatchers.IO) {
         val items = mutableListOf<MediaItem>()
 
-        var response = jellyfinApi.artistApi.getAlbumArtists(
-            searchTerm = query,
-            limit = 10,
-        )
+        val artists = perLibrary { parentId ->
+            jellyfinApi.artistApi.getAlbumArtists(
+                parentId = parentId,
+                searchTerm = query,
+                limit = 10,
+            ).content.items
+        }
 
-        items.addAll(response.content.items.map { cache(it, context.getString(R.string.artists)) })
+        items.addAll(artists.take(10).map { cache(it, context.getString(R.string.artists)) })
 
-        response = jellyfinApi.libraryApi.getItems(
-            recursive = true,
-            searchTerm = query,
-            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
-            limit = 10
-        )
+        val albums = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                recursive = true,
+                searchTerm = query,
+                includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+                limit = 10
+            ).content.items
+        }
 
-        items.addAll(response.content.items.map { cache(it, context.getString(R.string.albums)) })
+        items.addAll(albums.take(10).map { cache(it, context.getString(R.string.albums)) })
 
-        response = jellyfinApi.libraryApi.getItems(
+        var response = jellyfinApi.libraryApi.getItems(
             recursive = true,
             searchTerm = query,
             includeItemTypes = listOf(BaseItemKind.PLAYLIST),
@@ -360,14 +404,17 @@ class JellyfinTree(
             )
         })
 
-        response = jellyfinApi.libraryApi.getItems(
-            recursive = true,
-            searchTerm = query,
-            includeItemTypes = listOf(BaseItemKind.AUDIO),
-            limit = 20
-        )
+        val tracks = perLibrary { parentId ->
+            jellyfinApi.libraryApi.getItems(
+                parentId = parentId,
+                recursive = true,
+                searchTerm = query,
+                includeItemTypes = listOf(BaseItemKind.AUDIO),
+                limit = 20
+            ).content.items
+        }
 
-        items.addAll(response.content.items.map { cache(it, context.getString(R.string.tracks)) })
+        items.addAll(tracks.take(20).map { cache(it, context.getString(R.string.tracks)) })
 
         items
     }
@@ -443,6 +490,6 @@ class JellyfinTree(
      */
     override fun evictCache() {
         mediaItems.invalidateAll()
-        libraryIds = null
+        libraries = null
     }
 }
