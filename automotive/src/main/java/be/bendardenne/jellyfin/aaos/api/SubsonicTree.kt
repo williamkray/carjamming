@@ -607,6 +607,8 @@ class SubsonicTree(
     // Subsonic has no progress API
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) {}
 
+    override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> = items
+
     private fun createArtistItem(artist: Artist, group: String? = null): MediaItem {
         val artCover = artist.coverArtId ?: artist.artistImageUrl
         return itemFactory.artist(artist.id, artist.name, artCover?.let { getArtUri(it) }, group = group)

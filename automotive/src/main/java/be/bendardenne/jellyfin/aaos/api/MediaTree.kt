@@ -13,6 +13,8 @@ interface MediaTree {
     suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long)
     fun voiceSearchBackend(): VoiceSearchBackend
     suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean)
+    /** Returns [items] with streams that the server can't play as is switched to HLS transcodes. */
+    suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem>
     fun evictCache()
     fun onLogin()
 }

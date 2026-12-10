@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_GENRE
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Rating
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.BookOrder
@@ -38,6 +39,7 @@ import be.bendardenne.jellyfin.aaos.parseLibraryTab
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -51,6 +53,7 @@ import org.jellyfin.sdk.api.client.extensions.artistApi
 import org.jellyfin.sdk.api.client.extensions.get
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userDataApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
@@ -93,8 +96,12 @@ class JellyfinTree(
         .maximumSize(1000)
         .build()
 
+    // The user's remote bitrate limit, 0 for none. Null until fetched.
+    private var serverBitrateLimit: Int? = null
+
     override fun onLogin() {
         jellyfinApi.auth(accountManager)
+        serverBitrateLimit = null
     }
 
     override suspend fun getItem(id: String): MediaItem = withContext(Dispatchers.IO) {
@@ -723,12 +730,71 @@ class JellyfinTree(
         }
     }
 
+    override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> {
+        // Forced AAC/Opus items are already HLS.
+        if (itemFactory.preferredTranscode() != null) {
+            return items
+        }
+
+        return try {
+            val appCap = itemFactory.preferredBitrate()
+            val maxBitrate = listOfNotNull(appCap, serverBitrateLimit()).minOrNull()
+            val dtos = fetchMediaSources(items.map { it.mediaId }.distinct())
+
+            items.map { item ->
+                val dto = dtos[item.mediaId] ?: return@map item
+                val source = dto.mediaSources?.firstOrNull()
+                val bitrate = source?.bitrate
+                if (StreamChoice.directPlays(source?.container ?: dto.container, bitrate, maxBitrate)) {
+                    item
+                } else {
+                    item.buildUpon()
+                        .setUri(mapper.hlsFallbackUri(dto.id, StreamChoice.fallbackBitrate(appCap, bitrate), maxBitrate))
+                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .build()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Could not check the streams, playing the items as is", e)
+            items
+        }
+    }
+
+    private suspend fun fetchMediaSources(ids: List<String>): Map<String, BaseItemDto> =
+        coroutineScope {
+            ids.chunked(100)
+                .map { chunk ->
+                    async(Dispatchers.IO) {
+                        jellyfinApi.libraryApi.getItems(
+                            ids = chunk.map { it.toUUID() },
+                            fields = listOf(ItemFields.MEDIA_SOURCES),
+                            enableImages = false,
+                            enableUserData = false
+                        ).content.items
+                    }
+                }
+                .awaitAll()
+                .flatten()
+                .associateBy { it.id.toString() }
+        }
+
+    private suspend fun serverBitrateLimit(): Int? {
+        val limit = serverBitrateLimit
+            ?: withContext(Dispatchers.IO) {
+                jellyfinApi.userApi.getCurrentUser().content.policy?.remoteClientBitrateLimit ?: 0
+            }.also { serverBitrateLimit = it }
+        return limit.takeIf { it > 0 }
+    }
+
     /**
      * Clears the cached MediaItems.
      */
     override fun evictCache() {
         mediaItems.invalidateAll()
         libraries = null
+        serverBitrateLimit = null
     }
 }
 
