@@ -5,10 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -44,8 +42,7 @@ class JellyfinMusicService : MediaLibraryService() {
     private lateinit var callback: JellyfinMediaLibrarySessionCallback
 
     private val handler: Handler = Handler(Looper.getMainLooper())
-    private var currentPlaybackTime: Long = 0;
-    private var currentTrack: MediaItem? = null;
+    private val reporter = PlaybackReporter { mediaTreeFactory.getTree() }
 
     private lateinit var playbackPoll: Runnable;
 
@@ -58,8 +55,17 @@ class JellyfinMusicService : MediaLibraryService() {
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
+            }
+            reporter.onEvents(player, events)
+        }
 
-                SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                reporter.onSeek()
             }
         }
     }
@@ -107,12 +113,11 @@ class JellyfinMusicService : MediaLibraryService() {
         // Repeatedly poll the player for current elapsed playback time
         // We need this to report elapsed time on playback stop, which is needed for scrobbling.
         playbackPoll = Runnable {
-            if (player.isPlaying) {
-                currentPlaybackTime = player.currentPosition
-                currentTrack = player.currentMediaItem
+            reporter.onTick(player)
 
+            if (player.isPlaying) {
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
-                    putLong(PLAYLIST_TRACK_POSITION_MS_PREF, currentPlaybackTime)
+                    putLong(PLAYLIST_TRACK_POSITION_MS_PREF, player.currentPosition)
                 }
             }
 
@@ -142,8 +147,7 @@ class JellyfinMusicService : MediaLibraryService() {
         val player = mediaLibrarySession.player
         player.stop()
         player.clearMediaItems()
-        currentTrack = null
-        currentPlaybackTime = 0
+        reporter.reset()
 
         // Drop the persisted queue so it is not restored for the next user.
         PreferenceManager.getDefaultSharedPreferences(this).edit {
@@ -171,26 +175,5 @@ class JellyfinMusicService : MediaLibraryService() {
 
         // Trigger a refresh upon login.
         mediaLibrarySession.notifyChildrenChanged(ROOT_ID, 4, null)
-    }
-
-    private suspend fun reportPlayback(player: Player) {
-        val exoPlayer = player as ExoPlayer
-        val mediaTree = mediaTreeFactory.getTree()
-
-        if (currentTrack != null) {
-            Log.i(LOG_MARKER, "Reporting playback stopped: ${currentPlaybackTime}")
-            mediaTree.reportPlaybackStopped(currentTrack!!, currentPlaybackTime)
-        }
-
-        if (player.currentMediaItem != null) {
-            val format = exoPlayer.audioFormat
-            val formatString = "${format?.containerMimeType} at ${format?.averageBitrate} bps"
-
-            Log.i(
-                LOG_MARKER,
-                "Playing $formatString: ${exoPlayer.currentMediaItem?.localConfiguration?.uri}"
-            )
-            mediaTree.reportPlaybackStart(player.currentMediaItem!!)
-        }
     }
 }
