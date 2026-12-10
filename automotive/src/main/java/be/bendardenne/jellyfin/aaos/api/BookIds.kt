@@ -19,4 +19,8 @@ fun parseBookFolder(id: String): BookFolderId? {
 
 fun bookQueueId(rootId: String) = "$BOOK_QUEUE_PREFIX$rootId"
 
+/** The book root among [ancestorIds] (nearest first): the one directly below the library. */
+fun pickBookRoot(ancestorIds: List<String>, libraryId: String): String? =
+    ancestorIds.indexOf(libraryId).takeIf { it > 0 }?.let { ancestorIds[it - 1] }
+
 data class BookContext(val mode: LibraryMode, val rootId: String?, val parentName: String?)

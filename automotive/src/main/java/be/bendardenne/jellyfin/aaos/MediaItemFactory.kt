@@ -143,15 +143,17 @@ class MediaItemFactory(private val context: Context) {
     }
 
     fun libraryTab(id: String, label: String): MediaItem {
-        return albumCategory(id, label, "playlists")
+        return albumCategory(id, label, "playlists", MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
     }
 
-    private fun albumCategory(id: String, label: String, icon: String): MediaItem {
+    private fun albumCategory(
+        id: String,
+        label: String,
+        icon: String,
+        playableStyle: Int = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+    ): MediaItem {
         val extras = Bundle()
-        extras.putInt(
-            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
-            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
-        )
+        extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, playableStyle)
         extras.putInt(
             MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
             MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
