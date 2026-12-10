@@ -4,9 +4,14 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.QueueOrder
+import be.bendardenne.jellyfin.aaos.Resumable
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
+import be.bendardenne.jellyfin.aaos.api.BookFolderId
 import be.bendardenne.jellyfin.aaos.api.MediaTree
+import be.bendardenne.jellyfin.aaos.api.bookQueueId
 
 data class VoiceResult(
     val tracks: List<MediaItem>,
@@ -86,11 +91,42 @@ class VoiceSearch(
         is VoicePlan.Artist -> queue(backend.artistTracks(plan.id, MAX_TRACKS), null, true)
         is VoicePlan.Genre -> queue(backend.genreTracks(plan.id, MAX_TRACKS, plan.decade), null, true)
         is VoicePlan.Decade -> queue(backend.decadeTracks(plan.decade, MAX_TRACKS), null, true)
+        is VoicePlan.Spoken -> spokenQueue(plan)
     }
+
+    private suspend fun spokenQueue(plan: VoicePlan.Spoken): VoiceResult? {
+        val mode = if (plan.latest) LibraryMode.NEWEST else backend.spokenMode(plan.libraryId, plan.mode)
+        // A single-file book; Jellyfin ignores a parentId that isn't a folder. getChildren reuses this lookup.
+        val root = tree.getItem(BookFolderId(mode, plan.rootId, plan.rootId).mediaId)
+        if (root.mediaMetadata.isPlayable == true) return VoiceResult(listOf(root), 0, false)
+        val items = if (mode == LibraryMode.NEWEST) episodes(plan)
+        else playable(tree.getChildren(bookQueueId(plan.rootId)))
+        if (items.isEmpty()) return null
+        val resumeMs = items.map(Resumable::resumePositionMs)
+        val played = items.map(Resumable::isPlayed)
+        val asked = items.indexOfFirst { it.mediaId == plan.startId }.takeIf { it >= 0 }
+        val queue = if (mode == LibraryMode.NEWEST) {
+            val start = asked ?: if (plan.latest) 0 else SpokenPick.showStart(resumeMs, played)
+            QueueOrder.newest(items, start, Resumable::isPlayed)
+        } else {
+            QueueOrder.ordered(items, asked ?: SpokenPick.bookStart(resumeMs, played))
+        }
+        return VoiceResult(queue, 0, false)
+    }
+
+    /** Newest first; a show with only folders at the top plays its newest folder. */
+    private suspend fun episodes(plan: VoicePlan.Spoken): List<MediaItem> {
+        val children = tree.getChildren(BookFolderId(LibraryMode.NEWEST, plan.rootId, plan.folderId).mediaId)
+        val episodes = playable(children)
+        if (episodes.isNotEmpty() || plan.folderId != plan.rootId) return episodes
+        return children.firstOrNull()?.let { playable(tree.getChildren(it.mediaId)) }.orEmpty()
+    }
+
+    private fun playable(items: List<MediaItem>) = items.filter { it.mediaMetadata.isPlayable == true }
 
     /** The playable [tracks], from [startId] if present (even when shuffling). */
     private fun queue(tracks: List<MediaItem>, startId: String?, shuffle: Boolean): VoiceResult? {
-        val playable = tracks.filter { it.mediaMetadata.isPlayable == true }
+        val playable = playable(tracks)
         if (playable.isEmpty()) return null
         val index = playable.indexOfFirst { it.mediaId == startId }
         val start = if (index >= 0) index else if (shuffle) C.INDEX_UNSET else 0

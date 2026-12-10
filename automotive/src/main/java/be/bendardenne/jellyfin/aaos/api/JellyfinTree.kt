@@ -440,7 +440,12 @@ class JellyfinTree(
     }
 
     override fun voiceSearchBackend(): VoiceSearchBackend =
-        JellyfinVoiceBackend(jellyfinApi, toItem = { cache(it) }, children = { getChildren(it) })
+        JellyfinVoiceBackend(
+            jellyfinApi,
+            toItem = { cache(it) },
+            children = { getChildren(it) },
+            bookTabs = { BrowseTabs.selected(context, true).mapNotNull(::parseLibraryTab) },
+        )
 
     /**
      * Clears the cached MediaItems.

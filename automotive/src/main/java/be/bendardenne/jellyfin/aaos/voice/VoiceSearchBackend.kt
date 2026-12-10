@@ -1,6 +1,7 @@
 package be.bendardenne.jellyfin.aaos.voice
 
 import androidx.media3.common.MediaItem
+import be.bendardenne.jellyfin.aaos.LibraryMode
 
 /** The server-specific part of voice search. */
 interface VoiceSearchBackend {
@@ -21,4 +22,7 @@ interface VoiceSearchBackend {
     suspend fun decadeTracks(decade: Int, limit: Int): List<MediaItem>
 
     suspend fun randomTracks(limit: Int): List<MediaItem>
+
+    /** How shows or books in the Books library [libraryId] play. */
+    suspend fun spokenMode(libraryId: String, hint: LibraryMode?): LibraryMode
 }

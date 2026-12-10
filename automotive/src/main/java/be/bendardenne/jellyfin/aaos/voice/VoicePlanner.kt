@@ -87,7 +87,9 @@ class VoicePlanner(private val backend: VoiceSearchBackend) {
         coroutineScope {
             val kinds = when (focus) {
                 // Genres are searched separately.
-                VoiceFocus.ANY -> listOf(VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK)
+                VoiceFocus.ANY -> listOf(
+                    VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK, VoiceFocus.SPOKEN
+                )
                 VoiceFocus.FAVOURITES -> emptyList()
                 else -> listOf(focus)
             }

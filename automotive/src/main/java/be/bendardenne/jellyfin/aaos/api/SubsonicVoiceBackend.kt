@@ -1,6 +1,7 @@
 package be.bendardenne.jellyfin.aaos.api
 
 import androidx.media3.common.MediaItem
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.voice.VoiceCandidate
 import be.bendardenne.jellyfin.aaos.voice.VoiceFocus
 import be.bendardenne.jellyfin.aaos.voice.VoiceRanker
@@ -60,7 +61,7 @@ class SubsonicVoiceBackend(
                 VoiceFocus.GENRE -> allGenres().filter { contains(it.name, term) }
                     .map { VoiceCandidate(it.name, VoiceFocus.GENRE, it.name) }
 
-                VoiceFocus.ANY, VoiceFocus.FAVOURITES -> emptyList()
+                VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN -> emptyList()
             }
         }
 
@@ -102,6 +103,9 @@ class SubsonicVoiceBackend(
         randomSongs(limit, decade = decade)
 
     override suspend fun randomTracks(limit: Int): List<MediaItem> = randomSongs(limit)
+
+    // No Books libraries on Subsonic: never reached.
+    override suspend fun spokenMode(libraryId: String, hint: LibraryMode?) = LibraryMode.ORDERED
 
     private suspend fun randomSongs(
         limit: Int,

@@ -1,6 +1,7 @@
 package be.bendardenne.jellyfin.aaos.voice
 
 import android.provider.MediaStore
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -715,5 +716,119 @@ class VoiceQueryTest {
             VoicePlan.Album("al", null, false),
             VoiceRanker.preferExact(ranked, VoicePlan.Decade(1980)),
         )
+    }
+
+    private fun show(name: String, artist: String? = null, latest: Boolean = false) =
+        VoiceRequest(name, VoiceFocus.SPOKEN, artist, spokenMode = LibraryMode.NEWEST, latest = latest)
+
+    private fun book(name: String, artist: String? = null) =
+        VoiceRequest(name, VoiceFocus.SPOKEN, artist, spokenMode = LibraryMode.ORDERED)
+
+    @Test
+    fun podcast_phrasings() {
+        for (q in listOf("the daily podcast", "podcast the daily", "the podcast called the daily")) {
+            assertEquals(q, show(if (q == "the daily podcast") "daily" else "the daily"), parse(q))
+        }
+    }
+
+    @Test
+    fun podcast_latestEpisode() {
+        for (q in listOf(
+            "the latest episode of planet money",
+            "newest episode from planet money podcast",
+            "the most recent episode of the planet money podcast",
+        )) {
+            assertEquals(q, show("planet money", latest = true), parse(q))
+        }
+    }
+
+    @Test
+    fun audiobook_phrasings() {
+        for (q in listOf("the martian audiobook", "the martian audio book", "audiobook the martian")) {
+            val name = if (q.startsWith("audiobook")) "the martian" else "martian"
+            assertEquals(q, book(name), parse(q))
+        }
+        assertEquals(book("the martian"), parse("book called the martian"))
+    }
+
+    @Test
+    fun spoken_byAuthor() {
+        val all = VoiceQueryParser.readings("the martian by andy weir audiobook")
+        assertEquals(book("martian", "andy weir"), all.first())
+        assertTrue(all.contains(book("martian by andy weir")))
+    }
+
+    @Test
+    fun spoken_keepsTheLiteralReading() {
+        val all = VoiceQueryParser.readings("song exploder podcast")
+        assertEquals(show("song exploder"), all.first())
+        assertTrue(all.contains(VoiceRequest("song exploder podcast")))
+    }
+
+    @Test
+    fun spoken_bareBookPrefixNeedsCalledOrNamed() {
+        val all = VoiceQueryParser.readings("book of love song")
+        assertTrue(all.contains(VoiceRequest("book of love", VoiceFocus.TRACK)))
+        assertTrue(all.none { it.focus == VoiceFocus.SPOKEN })
+    }
+
+    @Test
+    fun spoken_focusPatternsStillApplyAfterASpokenMatch() {
+        val all = VoiceQueryParser.readings("the podcast playlist")
+        assertEquals(show("playlist"), all.first())
+        assertTrue(all.contains(VoiceRequest("podcast", VoiceFocus.PLAYLIST)))
+    }
+
+    @Test
+    fun matchScore_ignoresWordFragments() {
+        assertEquals(0, VoiceRanker.matchScore("mart", "The Martian"))
+        assertEquals(0, VoiceRanker.matchScore("mart", "Smart Talk"))
+    }
+
+    @Test
+    fun spoken_xBookIsNotABook() {
+        assertEquals(listOf(VoiceRequest("the jungle book")), VoiceQueryParser.readings("the jungle book"))
+    }
+
+    @Test
+    fun spoken_focusExtra() {
+        val r = VoiceQueryParser.parse("the daily", focusExtra = "vnd.android.cursor.item/podcast")
+        assertEquals(VoiceRequest("the daily", VoiceFocus.SPOKEN, spokenMode = LibraryMode.NEWEST), r)
+        val b = VoiceQueryParser.parse("neuromancer", focusExtra = "vnd.android.cursor.item/audiobook")
+        assertEquals(VoiceRequest("neuromancer", VoiceFocus.SPOKEN, spokenMode = LibraryMode.ORDERED), b)
+    }
+
+    @Test
+    fun spoken_musicPhrasingsUnchanged() {
+        assertEquals(VoiceRequest("metallica"), parse("metallica"))
+        assertEquals(VoiceRequest("master of puppets"), parse("master of puppets"))
+        assertEquals(VoiceRequest("nevermore", artist = "chrome hearts"), parse("nevermore by chrome hearts"))
+    }
+
+    private val daily = VoiceCandidate("d", VoiceFocus.SPOKEN, "The Daily", listOf("The Daily"), libraryId = "lib")
+
+    @Test
+    fun ranker_spokenPlan() {
+        assertEquals(
+            VoicePlan.Spoken("lib", "d", LibraryMode.NEWEST, true),
+            choose(show("daily", latest = true), listOf(daily)),
+        )
+        assertEquals(VoicePlan.Spoken("lib", "d", null, false), choose(req("the daily"), listOf(daily)))
+    }
+
+    @Test
+    fun ranker_musicWinsAnExactTieWithSpoken() {
+        val album = VoiceCandidate("al", VoiceFocus.ALBUM, "The Daily")
+        assertEquals(VoicePlan.Album("al", null, false), choose(req("the daily"), listOf(daily, album)))
+        assertEquals(
+            VoicePlan.Spoken("lib", "d", LibraryMode.NEWEST, false),
+            choose(show("daily"), listOf(daily, album)),
+        )
+    }
+
+    @Test
+    fun ranker_exactSpokenBeatsAPartialTrack() {
+        val track = VoiceCandidate("t", VoiceFocus.TRACK, "The Daily Grind")
+        assertEquals(VoicePlan.Spoken("lib", "d", null, false), choose(req("the daily"), listOf(track, daily)))
     }
 }
