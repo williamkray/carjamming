@@ -15,6 +15,8 @@ object SharkMarmaladeConstants {
 
     const val PREF_ALBUM_BEHAVIOUR = "album_behaviour"
 
+    const val PREF_SPOKEN_SPEED = "spoken_playback_speed"
+
     const val EXPAND = "Expand"
     const val PLAY = "Play"
 

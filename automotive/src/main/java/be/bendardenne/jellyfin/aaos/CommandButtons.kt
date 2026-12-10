@@ -13,6 +13,7 @@ import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companio
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SHUFFLE_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SKIP_BACK_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SKIP_FORWARD_COMMAND
+import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SPEED_COMMAND
 import com.google.common.collect.ImmutableList
 
 /**
@@ -65,7 +66,14 @@ object CommandButtons {
             .setSlots(CommandButton.SLOT_FORWARD)
             .build()
 
-        return ImmutableList.of(back, forward, shuffle, repeat)
+        val speed = player.playbackParameters.speed
+        val speedButton = CommandButton.Builder(PlaybackSpeed.icon(speed))
+            .setDisplayName(PlaybackSpeed.label(speed))
+            .setSessionCommand(SessionCommand(SPEED_COMMAND, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        return ImmutableList.of(back, forward, speedButton, shuffle, repeat)
     }
 
 }
