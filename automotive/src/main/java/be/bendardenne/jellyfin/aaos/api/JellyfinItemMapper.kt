@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import be.bendardenne.jellyfin.aaos.AlbumArtContentProvider
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
@@ -24,7 +25,12 @@ class JellyfinItemMapper(
     private val artSize: Int
 ) {
 
-    fun create(dto: BaseItemDto, group: String? = null, parent: String? = null): MediaItem {
+    fun create(
+        dto: BaseItemDto,
+        group: String? = null,
+        parent: String? = null,
+        book: BookContext? = null
+    ): MediaItem {
         val id = dto.id.toString()
         return when (dto.type) {
             BaseItemKind.MUSIC_ARTIST ->
@@ -34,7 +40,17 @@ class JellyfinItemMapper(
                 factory.album(id, dto.name, dto.albumArtist, artUri(dto.id), group)
 
             BaseItemKind.PLAYLIST -> factory.playlist(id, dto.name, artUri(dto.id), group)
-            BaseItemKind.AUDIO -> track(dto, group, parent)
+            BaseItemKind.FOLDER -> {
+                val folder = BookFolderId(
+                    book?.mode ?: throw UnsupportedOperationException("Folder outside a Books tab"),
+                    book.rootId ?: id,
+                    id
+                )
+                factory.booksFolder(folder.mediaId, dto.name, artUri(dto.id), group)
+            }
+
+            BaseItemKind.AUDIO_BOOK -> spoken(dto, book, group)
+            BaseItemKind.AUDIO -> if (book != null) spoken(dto, book, group) else track(dto, group, parent)
             BaseItemKind.MUSIC_GENRE -> factory.genre(id, dto.name)
             else -> throw UnsupportedOperationException("Can't create mediaItem for ${dto.type}")
         }
@@ -46,6 +62,49 @@ class JellyfinItemMapper(
         // It probably makes sense most of the time, unless someone uses different images for
         // tracks within the same album, which seems weird.
         val artUrl = artUri(dto.albumId ?: dto.id)
+        val stream = stream(dto)
+
+        return factory.track(
+            id = dto.id.toString(),
+            title = dto.name,
+            albumArtist = dto.albumArtist,
+            artworkUri = artUrl,
+            streamUri = stream.uri,
+            streamMimeType = stream.mimeType,
+            isFavourite = dto.userData?.isFavorite == true,
+            durationMs = dto.runTimeTicks?.div(10_000),
+            group = group,
+            parent = parent
+        )
+    }
+
+    private fun spoken(dto: BaseItemDto, book: BookContext?, group: String?): MediaItem {
+        val parent = book?.rootId?.let { root ->
+            when (book.mode) {
+                LibraryMode.NEWEST -> dto.parentId?.let { BookFolderId(book.mode, root, it.toString()).mediaId }
+                LibraryMode.ORDERED -> bookQueueId(root)
+                else -> null
+            }
+        }
+        // The library folder itself has no art.
+        val atLibraryRoot = book != null && book.rootId == null
+
+        return factory.spokenItem(
+            id = dto.id.toString(),
+            isEpisode = book?.mode == LibraryMode.NEWEST,
+            title = dto.name,
+            showOrBook = book?.parentName,
+            artworkUri = artUri(dto.parentId?.takeUnless { atLibraryRoot } ?: dto.id),
+            streamUri = stream(dto).uri,
+            durationMs = dto.runTimeTicks?.div(10_000),
+            resumePositionMs = (dto.userData?.playbackPositionTicks ?: 0L) / 10_000,
+            played = dto.userData?.played == true,
+            group = group,
+            parent = parent
+        )
+    }
+
+    private fun stream(dto: BaseItemDto): Stream {
         val bitrate = factory.preferredBitrate()
 
         // Nice-to-have: it would be nice to force transcoding when the codec is not supported
@@ -70,18 +129,10 @@ class JellyfinItemMapper(
             audioCodec = hls?.codec ?: "mp3",
         )
 
-        return factory.track(
-            id = dto.id.toString(),
-            title = dto.name,
-            albumArtist = dto.albumArtist,
-            artworkUri = artUrl,
-            streamUri = audioStream.toUri(),
+        return Stream(
+            audioStream.toUri(),
             // The URL doesn't end in .m3u8, so tell ExoPlayer it's HLS.
-            streamMimeType = if (hls != null) MimeTypes.APPLICATION_M3U8 else null,
-            isFavourite = dto.userData?.isFavorite == true,
-            durationMs = dto.runTimeTicks?.div(10_000),
-            group = group,
-            parent = parent
+            if (hls != null) MimeTypes.APPLICATION_M3U8 else null
         )
     }
 
@@ -96,6 +147,8 @@ class JellyfinItemMapper(
         return AlbumArtContentProvider.mapUri(artUrl.toUri())
     }
 }
+
+private data class Stream(val uri: Uri, val mimeType: String?)
 
 private data class HlsTranscode(val codec: String, val container: String, val bitrate: Int)
 

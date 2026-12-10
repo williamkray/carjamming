@@ -17,7 +17,9 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import java.util.UUID
 
 enum class LibraryMode(val key: String) {
-    ALBUMS("albums")
+    ALBUMS("albums"),
+    NEWEST("newest"),
+    ORDERED("ordered")
 }
 
 data class LibraryTab(val libraryId: String, val mode: LibraryMode) {

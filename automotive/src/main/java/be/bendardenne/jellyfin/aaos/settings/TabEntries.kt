@@ -4,9 +4,12 @@ import be.bendardenne.jellyfin.aaos.LibraryMode
 import be.bendardenne.jellyfin.aaos.LibraryTab
 import be.bendardenne.jellyfin.aaos.api.LibraryInfo
 import be.bendardenne.jellyfin.aaos.parseLibraryTab
+import org.jellyfin.sdk.model.api.CollectionType
 
 /** Entry names with a `%s` for the library name. */
 data class TabEntryNames(
+    val newest: String,
+    val ordered: String,
     val offline: String,
     val notFound: String
 )
@@ -25,10 +28,19 @@ object TabEntries {
         val entries = fixedEntries.toMutableList()
         val values = fixedValues.toMutableList()
 
+        fun add(entry: String, mode: LibraryMode, id: String) {
+            entries.add(entry)
+            values.add(LibraryTab(id, mode).prefValue)
+        }
+
         if (libraries is LibrariesState.Loaded) {
             libraries.libraries.forEach { library ->
-                entries.add(library.name)
-                values.add(LibraryTab(library.id, LibraryMode.ALBUMS).prefValue)
+                if (library.type == CollectionType.BOOKS) {
+                    add(names.newest.format(library.name), LibraryMode.NEWEST, library.id)
+                    add(names.ordered.format(library.name), LibraryMode.ORDERED, library.id)
+                } else {
+                    add(library.name, LibraryMode.ALBUMS, library.id)
+                }
             }
         }
 
