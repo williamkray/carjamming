@@ -102,6 +102,8 @@ class ResilientMediaTree(
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) =
         tree().reportPlaybackProgress(mediaItem, positionMs, isPaused)
 
+    override suspend fun markPlayed(mediaItem: MediaItem) = tree().markPlayed(mediaItem)
+
     override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> =
         try {
             tree().withPlayableStreams(items)

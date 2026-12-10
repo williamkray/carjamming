@@ -29,6 +29,7 @@ class ResilientMediaTreeTest {
         override suspend fun reportPlaybackStart(mediaItem: MediaItem) {}
         override suspend fun reportPlaybackStopped(mediaItem: MediaItem, positionMs: Long) {}
         override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) {}
+        override suspend fun markPlayed(mediaItem: MediaItem) {}
         override suspend fun withPlayableStreams(items: List<MediaItem>) = items
         override fun evictCache() {}
         override fun onLogin() {}
