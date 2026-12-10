@@ -60,6 +60,7 @@ class JellyfinMusicService : MediaLibraryService() {
                 }
 
                 SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
+                callback.applyControls(mediaLibrarySession)
             }
         }
     }
