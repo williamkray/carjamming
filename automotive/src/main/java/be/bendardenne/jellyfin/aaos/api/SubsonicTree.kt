@@ -111,7 +111,7 @@ class SubsonicTree(
             ALBUMS_AZ -> itemFactory.albumsAz()
             RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
             else -> when {
-                id.startsWith(LIBRARY_TAB_PREFIX) -> null
+                isJellyfinLibraryId(id) -> null
                 id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX) ->
                     itemFactory.letterFolder(id)
 
@@ -145,7 +145,7 @@ class SubsonicTree(
             ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX) { loadAlbumLetters() }
             RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
             else -> when {
-                id.startsWith(LIBRARY_TAB_PREFIX) -> emptyList()
+                isJellyfinLibraryId(id) -> emptyList()
                 id.startsWith(ARTISTS_AZ_PREFIX) ->
                     getLetter(id.removePrefix(ARTISTS_AZ_PREFIX)) { artistLetters ?: loadArtistLetters() }
 
@@ -491,6 +491,10 @@ class SubsonicTree(
 
         return emptyList()
     }
+
+    // Library tabs and Books folders exist only on Jellyfin; a stale subscription gets nothing.
+    private fun isJellyfinLibraryId(id: String) =
+        id.startsWith(LIBRARY_TAB_PREFIX) || id.startsWith(BOOK_FOLDER_PREFIX) || id.startsWith(BOOK_QUEUE_PREFIX)
 
     private suspend fun fetchItemFromSubsonic(id: String): MediaItem? {
         try {
