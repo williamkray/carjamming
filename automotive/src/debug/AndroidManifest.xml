@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Test driver, debug builds only. The DUMP permission limits senders to shell/system. -->
+        <receiver
+            android:name="be.bendardenne.jellyfin.aaos.debug.DebugControlReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

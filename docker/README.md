@@ -32,6 +32,9 @@ adb install -r automotive/build/outputs/apk/public/debug/automotive-public-debug
 adb shell am force-stop com.android.car.media   # after every install, or Car Media shows "Loading content..." forever
 ```
 
+- Debug builds have a test driver (shell only), which goes through the platform `MediaBrowser`/`MediaController`, the same legacy path as the car's media host:
+  `adb shell "am broadcast --user 10 -n org.jobmachine.carjamming/be.bendardenne.jellyfin.aaos.debug.DebugControlReceiver --es query 'play the daily podcast'"`
+  (`--es action <custom action>` sends a custom action; `--es android.intent.extra.focus|artist|album|title|genre|playlist` are forwarded as search extras; telemetry flavor package: `org.jobmachine.carjamming.testing`).
 - It's throttled so the host stays usable: 3 host CPUs, 5 GB, low CPU weight, 2 guest cores and
   3 GB guest RAM (override with `EMU_CPUS`, `EMU_MEM`, `EMU_CORES`, `EMU_RAM_MB`). After boot it
   turns off UI animations and the Google Assistant / hotword services. Measured on a 16-core
