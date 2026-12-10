@@ -355,20 +355,22 @@ class JellyfinMediaLibrarySessionCallback(
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
 
+                val index = resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId }
                 val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                     resolvedItems,
-                    resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId },
-                    startPositionMs
+                    index,
+                    resumeStart(resolvedItems.getOrNull(index), startPositionMs)
                 )
                 savePlaylist(resolvedItems)
                 return@reported mediaItemsWithStartPosition
             }
 
             val resolvedItems = resolveMediaItems(mediaItems)
+            val index = ResumePolicy.startIndex(startIndex, Resumable.isResumable(resolvedItems.firstOrNull()))
             val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                 resolvedItems,
-                startIndex,
-                startPositionMs
+                index,
+                resumeStart(resolvedItems.getOrNull(index), startPositionMs)
             )
             savePlaylist(resolvedItems)
             mediaItemsWithStartPosition
@@ -481,6 +483,10 @@ class JellyfinMediaLibrarySessionCallback(
         }
         return voiceSearch.shuffleLibrary()
     }
+
+    private fun resumeStart(item: MediaItem?, requestedMs: Long): Long =
+        item?.let { ResumePolicy.startPositionMs(it, requestedMs, service.resumePositions) }
+            ?: requestedMs
 
     /**
      * Saves the playlist to shared preferences, so it can be restored in onPlaybackResumption.
@@ -607,11 +613,15 @@ class JellyfinMediaLibrarySessionCallback(
 
         Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
 
-        MediaSession.MediaItemsWithStartPosition(
-            mediaItemsToRestore,
-            prefs.getInt(PLAYLIST_INDEX_PREF, 0),
-            prefs.getLong(PLAYLIST_TRACK_POSITION_MS_PREF, 0),
-        )
+        val index = prefs.getInt(PLAYLIST_INDEX_PREF, 0)
+        var positionMs = prefs.getLong(PLAYLIST_TRACK_POSITION_MS_PREF, 0)
+        mediaItemsToRestore.getOrNull(index)?.takeIf(Resumable::isResumable)?.let {
+            positionMs = ResumePolicy.restorePositionMs(
+                positionMs, service.resumePositions.positionFor(it)
+            )
+        }
+
+        MediaSession.MediaItemsWithStartPosition(mediaItemsToRestore, index, positionMs)
     }
 
     override fun onCustomCommand(

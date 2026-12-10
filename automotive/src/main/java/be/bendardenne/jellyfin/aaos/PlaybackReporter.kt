@@ -3,6 +3,7 @@ package be.bendardenne.jellyfin.aaos
 import android.os.SystemClock
 import android.util.Log
 import androidx.concurrent.futures.SuspendToFutureAdapter
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -11,6 +12,7 @@ import be.bendardenne.jellyfin.aaos.api.MediaTree
 
 const val PROGRESS_INTERVAL_MS = 15_000L
 const val SEEK_DEBOUNCE_MS = 2_000L
+const val SEEK_FAILED_MARGIN_MS = 10_000L
 
 class ProgressSchedule(
     private val intervalMs: Long = PROGRESS_INTERVAL_MS,
@@ -34,15 +36,26 @@ class ProgressSchedule(
     }
 }
 
-class PlaybackReporter(private val treeProvider: () -> MediaTree) {
+class PlaybackReporter(
+    private val positions: ResumePositions,
+    private val treeProvider: () -> MediaTree
+) {
     private val schedule = ProgressSchedule()
     private var currentPlaybackTime: Long = 0
     private var currentTrack: MediaItem? = null
 
+    // A failed seek leaves the player near 0, which would overwrite the server's resume point.
+    private var intendedStartMs = 0L
+    private var startChecked = true
+    private var suppressed = false
+
     fun onEvents(player: Player, events: Player.Events) {
+        checkStart(player)
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
             schedule.onReported(SystemClock.elapsedRealtime())
-            SuspendToFutureAdapter.launchFuture { onTransition(player) }
+            val skipStop = suppressed
+            beginGuard(player)
+            SuspendToFutureAdapter.launchFuture { onTransition(player, skipStop) }
         } else if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
             && player.playbackState == Player.STATE_ENDED
         ) {
@@ -52,9 +65,35 @@ class PlaybackReporter(private val treeProvider: () -> MediaTree) {
         }
     }
 
+    val isSuppressed get() = suppressed
+
+    // The player's position here is the start that was requested, if there was one.
+    private fun beginGuard(player: Player) {
+        suppressed = false
+        val requested = player.currentPosition.takeIf { it > 0 } ?: C.TIME_UNSET
+        val start = player.currentMediaItem?.let { ResumePolicy.startPositionMs(it, requested, positions) }
+        intendedStartMs = if (start == null || start == C.TIME_UNSET) 0 else start
+        startChecked = intendedStartMs <= 0
+    }
+
+    private fun checkStart(player: Player) {
+        if (startChecked || player.playbackState != Player.STATE_READY) return
+        startChecked = true
+        if (!player.isCurrentMediaItemSeekable ||
+            player.currentPosition < intendedStartMs - SEEK_FAILED_MARGIN_MS
+        ) {
+            suppressed = true
+            Log.w(
+                LOG_MARKER,
+                "Cannot resume at $intendedStartMs, not reporting progress for this item"
+            )
+        }
+    }
+
     fun onSeek() = schedule.onSeek(SystemClock.elapsedRealtime())
 
     fun onTick(player: Player) {
+        checkStart(player)
         if (player.playbackState == Player.STATE_READY) {
             currentPlaybackTime = player.currentPosition
             currentTrack = player.currentMediaItem
@@ -66,6 +105,7 @@ class PlaybackReporter(private val treeProvider: () -> MediaTree) {
 
     private fun reportProgress(player: Player) {
         val item = player.currentMediaItem ?: return
+        if (suppressed) return
         if (player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_BUFFERING) return
         val positionMs = player.currentPosition
         val isPaused = !player.playWhenReady
@@ -79,17 +119,18 @@ class PlaybackReporter(private val treeProvider: () -> MediaTree) {
         val item = currentTrack ?: return
         val positionMs = player.currentPosition
         currentTrack = null
+        if (suppressed) return
         SuspendToFutureAdapter.launchFuture {
             Log.i(LOG_MARKER, "Reporting playback stopped: $positionMs")
             treeProvider().reportPlaybackStopped(item, positionMs)
         }
     }
 
-    private suspend fun onTransition(player: Player) {
+    private suspend fun onTransition(player: Player, skipStop: Boolean) {
         val exoPlayer = player as ExoPlayer
         val mediaTree = treeProvider()
 
-        if (currentTrack != null) {
+        if (currentTrack != null && !skipStop) {
             Log.i(LOG_MARKER, "Reporting playback stopped: ${currentPlaybackTime}")
             mediaTree.reportPlaybackStopped(currentTrack!!, currentPlaybackTime)
         }
