@@ -7,6 +7,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -100,6 +101,16 @@ class ResilientMediaTree(
 
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean) =
         tree().reportPlaybackProgress(mediaItem, positionMs, isPaused)
+
+    override suspend fun withPlayableStreams(items: List<MediaItem>): List<MediaItem> =
+        try {
+            tree().withPlayableStreams(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(LOG_MARKER, "Could not check the streams, playing the items as is", e)
+            items
+        }
 
     override fun evictCache() {
         tree().evictCache()

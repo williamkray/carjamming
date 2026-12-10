@@ -384,66 +384,81 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems.singleOrNull()?.takeIf { VoiceSearch.isSearchRequest(it) }?.let {
             return SuspendToFutureAdapter.launchFuture {
                 // Failing leaves the current queue alone.
-                playFromVoice(mediaSession, it) ?: throw IllegalStateException("Resumed the current queue")
+                playFromVoice(mediaSession, it)?.let { queue -> withPlayableStreams(queue) }
+                    ?: throw IllegalStateException("Resumed the current queue")
             }
         }
         return reported("onSetMediaItems") {
-            val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
-            if (playAll != null) {
-                val tracks = resolveMediaItems(mediaTree.getChildren(playAll.parentId))
-                // Fail rather than replace the current queue with nothing.
-                check(tracks.isNotEmpty()) { "No tracks to play in ${playAll.parentId}" }
-                mediaSession.player.shuffleModeEnabled = playAll.shuffle
-                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
-                savePlaylist(tracks)
-                // INDEX_UNSET starts at the first track of the shuffled order.
-                val start = if (playAll.shuffle) C.INDEX_UNSET else 0
-                val startMs = if (playAll.shuffle) C.TIME_UNSET else resumeStart(tracks.firstOrNull(), C.TIME_UNSET)
-                return@reported MediaSession.MediaItemsWithStartPosition(tracks, start, startMs)
+            withPlayableStreams(queueFor(mediaSession, mediaItems, startIndex, startPositionMs))
+        }
+    }
+
+    private suspend fun withPlayableStreams(queue: MediaSession.MediaItemsWithStartPosition) =
+        MediaSession.MediaItemsWithStartPosition(
+            mediaTree.withPlayableStreams(queue.mediaItems), queue.startIndex, queue.startPositionMs
+        )
+
+    private suspend fun queueFor(
+        mediaSession: MediaSession,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): MediaSession.MediaItemsWithStartPosition {
+        val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
+        if (playAll != null) {
+            val tracks = resolveMediaItems(mediaTree.getChildren(playAll.parentId))
+            // Fail rather than replace the current queue with nothing.
+            check(tracks.isNotEmpty()) { "No tracks to play in ${playAll.parentId}" }
+            mediaSession.player.shuffleModeEnabled = playAll.shuffle
+            mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+            savePlaylist(tracks)
+            // INDEX_UNSET starts at the first track of the shuffled order.
+            val start = if (playAll.shuffle) C.INDEX_UNSET else 0
+            val startMs = if (playAll.shuffle) C.TIME_UNSET else resumeStart(tracks.firstOrNull(), C.TIME_UNSET)
+            return MediaSession.MediaItemsWithStartPosition(tracks, start, startMs)
+        }
+
+        // A tapped track row queues its whole list.
+        val inList = mediaItems.singleOrNull()?.let { parseInList(it.mediaId) }
+        if (inList != null) {
+            var tracks = resolveMediaItems(mediaTree.getChildren(inList.parentId))
+            var start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
+                ?: tracks.indexOfFirst { it.mediaId == inList.trackId }
+            // Track gone from the list: play it alone.
+            if (start < 0) {
+                tracks = resolveMediaItems(listOf(MediaItem.Builder().setMediaId(inList.trackId).build()))
+                start = 0
             }
+            check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
+            savePlaylist(tracks)
+            return MediaSession.MediaItemsWithStartPosition(
+                tracks, start, resumeStart(tracks.getOrNull(start), startPositionMs)
+            )
+        }
 
-            // A tapped track row queues its whole list.
-            val inList = mediaItems.singleOrNull()?.let { parseInList(it.mediaId) }
-            if (inList != null) {
-                var tracks = resolveMediaItems(mediaTree.getChildren(inList.parentId))
-                var start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
-                    ?: tracks.indexOfFirst { it.mediaId == inList.trackId }
-                // Track gone from the list: play it alone.
-                if (start < 0) {
-                    tracks = resolveMediaItems(listOf(MediaItem.Builder().setMediaId(inList.trackId).build()))
-                    start = 0
-                }
-                check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
-                savePlaylist(tracks)
-                return@reported MediaSession.MediaItemsWithStartPosition(
-                    tracks, start, resumeStart(tracks.getOrNull(start), startPositionMs)
-                )
-            }
+        if (isSingleItemWithParent(mediaItems)) {
+            val singleItem = mediaItems[0]
+            val resolvedItems = expandSingleItem(singleItem)
 
-            if (isSingleItemWithParent(mediaItems)) {
-                val singleItem = mediaItems[0]
-                val resolvedItems = mediaTree.withPlayableStreams(expandSingleItem(singleItem))
-
-                val index = resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId }
-                val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
-                    resolvedItems,
-                    index,
-                    resumeStart(resolvedItems.getOrNull(index), startPositionMs)
-                )
-                savePlaylist(resolvedItems)
-                return@reported mediaItemsWithStartPosition
-            }
-
-            val resolvedItems = mediaTree.withPlayableStreams(resolveMediaItems(mediaItems))
-            val index = ResumePolicy.startIndex(startIndex, Resumable.isResumable(resolvedItems.firstOrNull()))
+            val index = resolvedItems.indexOfFirst { it.mediaId == singleItem.mediaId }
             val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
                 resolvedItems,
                 index,
                 resumeStart(resolvedItems.getOrNull(index), startPositionMs)
             )
             savePlaylist(resolvedItems)
-            mediaItemsWithStartPosition
+            return mediaItemsWithStartPosition
         }
+
+        val resolvedItems = resolveMediaItems(mediaItems)
+        val index = ResumePolicy.startIndex(startIndex, Resumable.isResumable(resolvedItems.firstOrNull()))
+        val mediaItemsWithStartPosition = MediaSession.MediaItemsWithStartPosition(
+            resolvedItems,
+            index,
+            resumeStart(resolvedItems.getOrNull(index), startPositionMs)
+        )
+        savePlaylist(resolvedItems)
+        return mediaItemsWithStartPosition
     }
 
     private fun voiceSearch(): VoiceSearch {
@@ -660,7 +675,7 @@ class JellyfinMediaLibrarySessionCallback(
         isForPlayback: Boolean
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         return reported("onPlaybackResumption") {
-            val queue = savedQueue()
+            val queue = withPlayableStreams(savedQueue())
             val player = mediaSession.player as ExoPlayer
             if (isForPlayback && queue.mediaItems.isNotEmpty()) {
                 ShuffleStore.restoreWhenLoaded(service, player, queue.mediaItems) {
@@ -690,7 +705,7 @@ class JellyfinMediaLibrarySessionCallback(
             )
         }
 
-        MediaSession.MediaItemsWithStartPosition(mediaTree.withPlayableStreams(mediaItemsToRestore), index, positionMs)
+        MediaSession.MediaItemsWithStartPosition(mediaItemsToRestore, index, positionMs)
     }
 
     override fun onCustomCommand(
