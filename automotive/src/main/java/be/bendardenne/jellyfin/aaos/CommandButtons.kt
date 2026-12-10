@@ -11,6 +11,8 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.REPEAT_COMMAND
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SHUFFLE_COMMAND
+import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SKIP_BACK_COMMAND
+import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.SKIP_FORWARD_COMMAND
 import com.google.common.collect.ImmutableList
 
 /**
@@ -47,7 +49,23 @@ object CommandButtons {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-        return ImmutableList.of(shuffle, repeat)
+        if (!Resumable.isResumable(player.currentMediaItem)) {
+            return ImmutableList.of(shuffle, repeat)
+        }
+
+        val back = CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
+            .setDisplayName("Back 15 seconds")
+            .setSessionCommand(SessionCommand(SKIP_BACK_COMMAND, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_BACK)
+            .build()
+
+        val forward = CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
+            .setDisplayName("Forward 30 seconds")
+            .setSessionCommand(SessionCommand(SKIP_FORWARD_COMMAND, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .build()
+
+        return ImmutableList.of(back, forward, shuffle, repeat)
     }
 
 }

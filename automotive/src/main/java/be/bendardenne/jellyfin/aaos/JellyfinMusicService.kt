@@ -68,6 +68,7 @@ class JellyfinMusicService : MediaLibraryService() {
                 PreferenceManager.getDefaultSharedPreferences(this@JellyfinMusicService).edit {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
+                callback.applyControls(mediaLibrarySession)
             }
             if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
                 ShuffleStore.save(this@JellyfinMusicService, player as ExoPlayer)
