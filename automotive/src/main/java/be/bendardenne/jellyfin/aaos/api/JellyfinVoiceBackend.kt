@@ -1,10 +1,19 @@
 package be.bendardenne.jellyfin.aaos.api
 
 import androidx.media3.common.MediaItem
+import be.bendardenne.jellyfin.aaos.LibraryMode
+import be.bendardenne.jellyfin.aaos.LibraryTab
+import be.bendardenne.jellyfin.aaos.voice.SpokenMode
 import be.bendardenne.jellyfin.aaos.voice.VoiceCandidate
 import be.bendardenne.jellyfin.aaos.voice.VoiceFocus
+import be.bendardenne.jellyfin.aaos.voice.VoiceRanker
 import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistApi
@@ -14,24 +23,31 @@ import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.serializer.toUUID
 
 /**
+ * One per request: the Books libraries and their shows or books are fetched once.
  * [toItem] maps and caches tracks; [children] is the tree's getChildren; [perLibrary] runs a query
- * over the enabled Music libraries.
+ * over the enabled Music libraries; [bookTabs] are the selected Books tabs.
  */
 class JellyfinVoiceBackend(
     private val api: ApiClient,
     private val toItem: (BaseItemDto) -> MediaItem,
     private val children: suspend (String) -> List<MediaItem>,
     private val perLibrary: suspend (suspend (UUID?) -> List<BaseItemDto>) -> List<BaseItemDto>,
+    private val bookTabs: () -> List<LibraryTab>,
 ) : VoiceSearchBackend {
 
     companion object {
         private const val SEARCH_LIMIT = 15
         private const val GENRE_SEARCH_LIMIT = 100
     }
+
+    private val listsLock = Mutex()
+    private var libraries: List<LibraryInfo>? = null
+    private var bookRoots: List<VoiceCandidate>? = null
 
     override suspend fun search(term: String, kind: VoiceFocus): List<VoiceCandidate> =
         withContext(Dispatchers.IO) {
@@ -41,9 +57,43 @@ class JellyfinVoiceBackend(
                 VoiceFocus.ALBUM -> items(term, BaseItemKind.MUSIC_ALBUM)
                 VoiceFocus.TRACK -> items(term, BaseItemKind.AUDIO)
                 VoiceFocus.GENRE -> genres(term)
+                VoiceFocus.SPOKEN -> allBookRoots().filter { VoiceRanker.matchScore(term, it.name) > 0 }
                 VoiceFocus.ANY, VoiceFocus.FAVOURITES -> emptyList()
             }
         }
+
+    private suspend fun allLibraries(): List<LibraryInfo> =
+        listsLock.withLock { libraries ?: loadLibraries(api).also { libraries = it } }
+
+    // The shows and books: the direct children of each Books library, as in the Books tabs.
+    private suspend fun allBookRoots(): List<VoiceCandidate> {
+        val books = allLibraries().filter { it.type == CollectionType.BOOKS }
+        return listsLock.withLock {
+            bookRoots ?: coroutineScope {
+                books.map { lib ->
+                    async {
+                        api.libraryApi.getItems(
+                            parentId = lib.id.toUUID(),
+                            recursive = false,
+                            includeItemTypes = listOf(BaseItemKind.FOLDER, BaseItemKind.AUDIO_BOOK),
+                            enableImages = false,
+                            enableUserData = false,
+                        ).content.items.mapNotNull { dto ->
+                            // The folder name as artist: "the martian by andy weir" finds "Andy Weir - The Martian".
+                            dto.name?.let {
+                                VoiceCandidate(dto.id.toString(), VoiceFocus.SPOKEN, it, listOf(it), libraryId = lib.id)
+                            }
+                        }
+                    }
+                }.awaitAll().flatten()
+            }.also { bookRoots = it }
+        }
+    }
+
+    override suspend fun spokenMode(libraryId: String, hint: LibraryMode?): LibraryMode {
+        val tabModes = bookTabs().filter { it.libraryId == libraryId }.map { it.mode }
+        return SpokenMode.resolve(tabModes, hint, allLibraries().find { it.id == libraryId }?.name)
+    }
 
     // Playlists are not in a Music library.
     private suspend fun items(term: String, kind: BaseItemKind): List<VoiceCandidate> {

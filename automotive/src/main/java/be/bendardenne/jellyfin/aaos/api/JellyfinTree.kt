@@ -716,7 +716,8 @@ class JellyfinTree(
             jellyfinApi,
             toItem = { cache(it) },
             children = { getChildren(it) },
-            perLibrary = { perLibrary(it) }
+            perLibrary = { perLibrary(it) },
+            bookTabs = { BrowseTabs.selected(context, true).mapNotNull(::parseLibraryTab) },
         )
 
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean): Unit = withContext(Dispatchers.IO) {

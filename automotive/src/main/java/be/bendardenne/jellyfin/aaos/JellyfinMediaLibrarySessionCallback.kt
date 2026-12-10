@@ -554,7 +554,9 @@ class JellyfinMediaLibrarySessionCallback(
         mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
         savePlaylist(result.tracks)
         return MediaSession.MediaItemsWithStartPosition(
-            result.tracks, result.startIndex, result.startPositionMs
+            result.tracks,
+            result.startIndex,
+            resumeStart(result.tracks.getOrNull(result.startIndex), result.startPositionMs),
         )
     }
 

@@ -1,5 +1,6 @@
 package be.bendardenne.jellyfin.aaos.voice
 
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import java.text.Normalizer
 
 /** A library item found for a voice request. */
@@ -9,6 +10,7 @@ data class VoiceCandidate(
     val name: String,
     val artists: List<String> = emptyList(),
     val albumId: String? = null,
+    val libraryId: String? = null,
 )
 
 /** What to play for a voice request. */
@@ -22,6 +24,16 @@ sealed interface VoicePlan {
     data class Genre(val id: String, val decade: Int? = null) : VoicePlan { override val shuffle = true }
     data class Decade(val decade: Int) : VoicePlan { override val shuffle = true }
     data class Favourites(override val shuffle: Boolean) : VoicePlan
+
+    /** A show or book: [rootId] is the library's direct child; [mode] null means the library's own. */
+    data class Spoken(
+        val libraryId: String,
+        val rootId: String,
+        val mode: LibraryMode?,
+        val latest: Boolean,
+        val startId: String? = null,
+        val folderId: String = rootId,
+    ) : VoicePlan { override val shuffle = false }
 }
 
 /** [score]: [VoiceRanker.matchScore]; [coverage]: [VoiceRanker.coverage]. */
@@ -36,7 +48,8 @@ object VoiceRanker {
     private val NON_ALPHANUMERIC = Regex("""[^\p{L}\p{N}]+""")
 
     private val PRIORITY = listOf(
-        VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK, VoiceFocus.GENRE
+        VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK, VoiceFocus.SPOKEN,
+        VoiceFocus.GENRE,
     )
 
     fun rank(
@@ -74,6 +87,7 @@ object VoiceRanker {
             VoiceFocus.ALBUM -> VoicePlan.Album(chosen.id, null, request.shuffle)
             VoiceFocus.TRACK -> VoicePlan.Track(chosen.id, chosen.albumId, request.shuffle)
             VoiceFocus.GENRE -> VoicePlan.Genre(chosen.id, request.decade)
+            VoiceFocus.SPOKEN -> VoicePlan.Spoken(chosen.libraryId!!, chosen.id, request.spokenMode, request.latest)
             VoiceFocus.ANY, VoiceFocus.FAVOURITES -> return null
         }
         return RankedPlan(plan, best, coverage)

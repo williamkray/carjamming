@@ -1,9 +1,10 @@
 package be.bendardenne.jellyfin.aaos.voice
 
 import android.provider.MediaStore
+import be.bendardenne.jellyfin.aaos.LibraryMode
 
 /** What kind of library item a voice request asks for; ANY when it doesn't say. */
-enum class VoiceFocus { ANY, PLAYLIST, ARTIST, ALBUM, TRACK, GENRE, FAVOURITES }
+enum class VoiceFocus { ANY, PLAYLIST, ARTIST, ALBUM, TRACK, GENRE, FAVOURITES, SPOKEN }
 
 /** One reading of a voice request; a blank [name] means no particular item. */
 data class VoiceRequest(
@@ -13,6 +14,9 @@ data class VoiceRequest(
     val shuffle: Boolean = false,
     /** First year of the decade the request is limited to. */
     val decade: Int? = null,
+    val spokenMode: LibraryMode? = null,
+    /** The newest episode, whatever has been played. */
+    val latest: Boolean = false,
 ) {
     val isDecadeOnly: Boolean get() = decade != null && name.isBlank()
 }
@@ -41,6 +45,24 @@ object VoiceQueryParser {
         Regex("""^(?:some\s+)?(.+?)\s+(?:songs|tracks)$""") to VoiceFocus.ARTIST,
         Regex("""^(?:some\s+)?(.+?)\s+music$""") to VoiceFocus.ANY,
         Regex("""^some\s+(.+)$""") to VoiceFocus.ANY,
+    )
+
+    // Checked before FOCUS_PATTERNS: "song exploder podcast" is not a track. Not "X book": "The Jungle Book".
+    private val SPOKEN_PATTERNS: List<Triple<Regex, LibraryMode, Boolean>> = listOf(
+        Triple(
+            Regex(
+                """^(?:the\s+)?(?:latest|newest|last|most recent|new)\s+episode\s+""" +
+                        """(?:of|from)\s+(?:the\s+)?(.+?)(?:\s+podcast)?$"""
+            ),
+            LibraryMode.NEWEST, true,
+        ),
+        Triple(Regex("""^(?:the\s+)?(.+?)\s+podcast$"""), LibraryMode.NEWEST, false),
+        Triple(Regex("""^(?:the\s+)?podcast\s+(?:called\s+|named\s+)?(.+)$"""), LibraryMode.NEWEST, false),
+        Triple(Regex("""^(?:the\s+)?(.+?)\s+audio\s?book$"""), LibraryMode.ORDERED, false),
+        Triple(
+            Regex("""^(?:the\s+)?(?:audio\s?book\s+(?:called\s+|named\s+)?|book\s+(?:called|named)\s+)(.+)$"""),
+            LibraryMode.ORDERED, false,
+        ),
     )
 
     private val FAVOURITES = Regex(
@@ -158,6 +180,7 @@ object VoiceQueryParser {
         if (stripped in GENERIC) stripped = ""
 
         val focus = parseFocus(focusExtra)
+        val hint = spokenHint(focusExtra)
         val result = mutableListOf<VoiceRequest>()
 
         val decade = decadeReading(stripped, focus, shuffle)
@@ -175,16 +198,30 @@ object VoiceQueryParser {
         if (stripped.isEmpty() && result.isEmpty()) return listOf(VoiceRequest("", focus, shuffle = shuffle))
 
         if (decade != null) result += decade
-        result += textReadings(stripped, focus, shuffle)
+        result += textReadings(stripped, focus, shuffle, hint)
         // "shuffle" may be part of the title after all.
-        if (shuffle && text != stripped) result += textReadings(text, focus, false)
+        if (shuffle && text != stripped) result += textReadings(text, focus, false, hint)
 
         val distinct = result.filter { it.name.isNotBlank() || it.isDecadeOnly }.distinct()
         return distinct.ifEmpty { listOf(VoiceRequest("", focus, shuffle = shuffle)) }
     }
 
-    private fun textReadings(text: String, focus: VoiceFocus, shuffle: Boolean): List<VoiceRequest> {
+    private fun textReadings(
+        text: String,
+        focus: VoiceFocus,
+        shuffle: Boolean,
+        hint: LibraryMode?,
+    ): List<VoiceRequest> {
         val result = mutableListOf<VoiceRequest>()
+        val spoken = SPOKEN_PATTERNS.takeIf { focus == VoiceFocus.ANY || focus == VoiceFocus.SPOKEN }
+            ?.firstNotNullOfOrNull { (pattern, mode, latest) ->
+                pattern.matchEntire(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { VoiceRequest(it, VoiceFocus.SPOKEN, shuffle = shuffle, spokenMode = mode, latest = latest) }
+            }
+        if (spoken != null) {
+            result += splitByArtist(spoken)
+            result += spoken
+        }
         for ((pattern, patternFocus) in FOCUS_PATTERNS) {
             if (focus != VoiceFocus.ANY && patternFocus != VoiceFocus.ANY && focus != patternFocus) continue
             val match = pattern.matchEntire(text) ?: continue
@@ -197,17 +234,17 @@ object VoiceQueryParser {
             break
         }
         // Keywords can be part of the name ("swan song").
-        val literal = VoiceRequest(text, focus, shuffle = shuffle)
+        val literal = VoiceRequest(text, focus, shuffle = shuffle, spokenMode = hint)
         result += splitByArtist(literal)
         result += literal
-        if (focus != VoiceFocus.ANY) result += literal.copy(focus = VoiceFocus.ANY)
+        if (focus != VoiceFocus.ANY) result += literal.copy(focus = VoiceFocus.ANY, spokenMode = null)
         return result
     }
 
     /** "X by Y" readings, split at the first and the last " by ". */
     private fun splitByArtist(request: VoiceRequest): List<VoiceRequest> {
         if (request.focus != VoiceFocus.ANY && request.focus != VoiceFocus.ALBUM &&
-            request.focus != VoiceFocus.TRACK
+            request.focus != VoiceFocus.TRACK && request.focus != VoiceFocus.SPOKEN
         ) return emptyList()
         if (request.artist != null) return emptyList()
         val matches = BY.findAll(request.name).toList()
@@ -247,7 +284,7 @@ object VoiceQueryParser {
             VoiceFocus.ANY -> listOf(
                 VoiceFocus.PLAYLIST, VoiceFocus.TRACK, VoiceFocus.ALBUM, VoiceFocus.ARTIST, VoiceFocus.GENRE
             ).firstNotNullOfOrNull { structuredRequest(it, artist, album, title, playlist, genre) }
-            VoiceFocus.FAVOURITES -> null
+            VoiceFocus.FAVOURITES, VoiceFocus.SPOKEN -> null
         }
     }
 
@@ -258,6 +295,14 @@ object VoiceQueryParser {
         MediaStore.Audio.Media.ENTRY_CONTENT_TYPE -> VoiceFocus.TRACK
         MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE -> VoiceFocus.PLAYLIST
         MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE -> VoiceFocus.GENRE
-        else -> VoiceFocus.ANY
+        else -> if (spokenHint(focus) != null) VoiceFocus.SPOKEN else VoiceFocus.ANY
+    }
+
+    // MediaStore has no podcast or audiobook focus; in case one is sent.
+    private fun spokenHint(focus: String?): LibraryMode? = when {
+        focus == null -> null
+        focus.contains("podcast", ignoreCase = true) -> LibraryMode.NEWEST
+        focus.contains("book", ignoreCase = true) -> LibraryMode.ORDERED
+        else -> null
     }
 }

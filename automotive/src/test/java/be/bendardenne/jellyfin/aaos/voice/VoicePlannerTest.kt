@@ -2,6 +2,7 @@ package be.bendardenne.jellyfin.aaos.voice
 
 import android.provider.MediaStore
 import androidx.media3.common.MediaItem
+import be.bendardenne.jellyfin.aaos.LibraryMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -42,6 +43,7 @@ class VoicePlannerTest {
         override suspend fun genreTracks(genreId: String, limit: Int, decade: Int?) = emptyList<MediaItem>()
         override suspend fun decadeTracks(decade: Int, limit: Int) = emptyList<MediaItem>()
         override suspend fun randomTracks(limit: Int) = emptyList<MediaItem>()
+        override suspend fun spokenMode(libraryId: String, hint: LibraryMode?) = hint ?: LibraryMode.ORDERED
     }
 
     private fun plan(query: String, library: List<VoiceCandidate>): VoicePlan? = runBlocking {
@@ -54,6 +56,8 @@ class VoicePlannerTest {
     private fun track(id: String, name: String, albumId: String, artist: String = "Someone") =
         VoiceCandidate(id, VoiceFocus.TRACK, name, listOf(artist), albumId)
     private fun genre(name: String) = VoiceCandidate(name, VoiceFocus.GENRE, name)
+    private fun spoken(id: String, name: String) =
+        VoiceCandidate(id, VoiceFocus.SPOKEN, name, listOf(name), libraryId = "lib")
 
     @Test
     fun byArtist_picksTheArtistsItem() {
@@ -230,5 +234,82 @@ class VoicePlannerTest {
         assertTrue(backend.searches.size > VoicePlanner.MAX_PARALLEL_SEARCHES)
         assertTrue(backend.maxInFlight.get() <= VoicePlanner.MAX_PARALLEL_SEARCHES)
         assertNull(planner.searchFailure)
+    }
+
+    private val shows = listOf(
+        spoken("daily", "The Daily"),
+        spoken("pm", "Planet Money"),
+        spoken("se", "Song Exploder"),
+        spoken("martian", "The Martian by Andy Weir (unabridged)"),
+        spoken("neuro", "William Gibson - 1984 - Neuromancer [Robertson Dean]"),
+        spoken("jungle", "The Jungle Book"),
+        spoken("jazz", "Jazz Night in America"),
+        spoken("puppets", "Master of Puppets: The Story"),
+    )
+
+    @Test
+    fun spoken_podcastByName() {
+        assertEquals(VoicePlan.Spoken("lib", "daily", LibraryMode.NEWEST, false), plan("the daily podcast", shows))
+    }
+
+    @Test
+    fun spoken_noKeywordFindsTheShow() {
+        assertEquals(VoicePlan.Spoken("lib", "pm", null, false), plan("planet money", shows))
+        assertEquals(VoicePlan.Spoken("lib", "neuro", null, false), plan("neuromancer", shows))
+    }
+
+    @Test
+    fun spoken_latestEpisode() {
+        assertEquals(
+            VoicePlan.Spoken("lib", "pm", LibraryMode.NEWEST, true),
+            plan("the latest episode of planet money", shows),
+        )
+    }
+
+    @Test
+    fun spoken_keywordBeatsATrack() {
+        val library = shows + track("t", "Exploder", "al")
+        assertEquals(VoicePlan.Spoken("lib", "se", LibraryMode.NEWEST, false), plan("song exploder podcast", library))
+    }
+
+    @Test
+    fun spoken_audiobookBeatsTheSoundtrack() {
+        val library = shows + album("al", "The Martian")
+        assertEquals(
+            VoicePlan.Spoken("lib", "martian", LibraryMode.ORDERED, false),
+            plan("the martian audiobook", library),
+        )
+    }
+
+    @Test
+    fun spoken_byAuthor() {
+        assertEquals(VoicePlan.Spoken("lib", "martian", null, false), plan("the martian by andy weir", shows))
+    }
+
+    @Test
+    fun spoken_musicFirstForTheSameName() {
+        val library = shows + album("al", "The Jungle Book")
+        assertEquals(VoicePlan.Album("al", null, false), plan("the jungle book", library))
+    }
+
+    @Test
+    fun spoken_musicRegressions() {
+        val library = shows + listOf(
+            VoiceCandidate("ar", VoiceFocus.ARTIST, "Metallica"),
+            album("mop", "Master of Puppets", "Metallica"),
+            genre("Jazz"),
+            genre("Rock"),
+            track("t2", "Nevermore", "a2", artist = "Chrome Hearts"),
+        )
+        assertEquals(VoicePlan.Artist("ar"), plan("metallica", library))
+        assertEquals(VoicePlan.Album("mop", null, false), plan("master of puppets", library))
+        assertEquals(VoicePlan.Genre("Jazz"), plan("jazz", library))
+        assertEquals(VoicePlan.Genre("Rock", 1990), plan("90s rock", library))
+        assertEquals(VoicePlan.Track("t2", "a2", false), plan("nevermore by chrome hearts", library))
+    }
+
+    @Test
+    fun spoken_noShowMatch_isNull() {
+        assertNull(plan("xyzzy podcast", shows))
     }
 }
