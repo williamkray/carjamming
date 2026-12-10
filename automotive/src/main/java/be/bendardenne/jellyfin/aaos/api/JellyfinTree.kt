@@ -295,20 +295,34 @@ class JellyfinTree(
     private var libraries: List<LibraryInfo>? = null
     private val librariesLock = Mutex()
 
-    /** Runs [block] once with no parent if every library is enabled, else once per enabled Music library. */
-    private suspend fun <T> perLibrary(block: suspend (parentId: UUID?) -> List<T>): List<T> {
+    private suspend fun knownLibraries(): List<LibraryInfo> =
+        libraries ?: librariesLock.withLock {
+            libraries ?: loadLibraries(jellyfinApi).also { libraries = it }
+        }
+
+    /**
+     * Runs [block] once with no parent if every library is enabled, else once per enabled Music library.
+     * [musicOnly] also queries per Music library when a Books library exists.
+     */
+    private suspend fun <T> perLibrary(
+        musicOnly: Boolean = false,
+        block: suspend (parentId: UUID?) -> List<T>,
+    ): List<T> {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context).all
         val disabled = disabledLibraryIds(prefs)
-        if (disabled.isEmpty()) {
+        if (disabled.isEmpty() && !musicOnly) {
             return block(null)
         }
 
         val known = try {
-            libraries ?: librariesLock.withLock {
-                libraries ?: loadLibraries(jellyfinApi).also { libraries = it }
-            }
+            knownLibraries()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(LOG_MARKER, "Could not load the libraries", e)
+            return block(null)
+        }
+        if (disabled.isEmpty() && known.none { it.type == CollectionType.BOOKS }) {
             return block(null)
         }
 
@@ -716,8 +730,9 @@ class JellyfinTree(
             jellyfinApi,
             toItem = { cache(it) },
             children = { getChildren(it) },
-            perLibrary = { perLibrary(it) },
+            perLibrary = { perLibrary(musicOnly = true, block = it) },
             bookTabs = { BrowseTabs.selected(context, true).mapNotNull(::parseLibraryTab) },
+            allLibraries = { knownLibraries() },
         )
 
     override suspend fun reportPlaybackProgress(mediaItem: MediaItem, positionMs: Long, isPaused: Boolean): Unit = withContext(Dispatchers.IO) {

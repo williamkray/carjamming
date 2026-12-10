@@ -34,7 +34,8 @@ import java.time.LocalDateTime
 /**
  * One per request: the Books libraries and their shows or books are fetched once.
  * [toItem] maps and caches tracks; [children] is the tree's getChildren; [perLibrary] runs a query
- * over the enabled Music libraries; [bookTabs] are the selected Books tabs.
+ * over the enabled Music libraries; [bookTabs] are the selected Books tabs; [allLibraries] is the
+ * tree's cached library list.
  */
 class JellyfinVoiceBackend(
     private val api: ApiClient,
@@ -42,6 +43,7 @@ class JellyfinVoiceBackend(
     private val children: suspend (String) -> List<MediaItem>,
     private val perLibrary: suspend (suspend (UUID?) -> List<BaseItemDto>) -> List<BaseItemDto>,
     private val bookTabs: () -> List<LibraryTab>,
+    private val allLibraries: suspend () -> List<LibraryInfo>,
 ) : VoiceSearchBackend {
 
     companion object {
@@ -50,7 +52,6 @@ class JellyfinVoiceBackend(
     }
 
     private val listsLock = Mutex()
-    private var libraries: List<LibraryInfo>? = null
     private var bookRoots: List<VoiceCandidate>? = null
 
     override suspend fun search(term: String, kind: VoiceFocus): List<VoiceCandidate> =
@@ -65,9 +66,6 @@ class JellyfinVoiceBackend(
                 VoiceFocus.ANY, VoiceFocus.FAVOURITES, VoiceFocus.CONTINUE -> emptyList()
             }
         }
-
-    private suspend fun allLibraries(): List<LibraryInfo> =
-        listsLock.withLock { libraries ?: loadLibraries(api).also { libraries = it } }
 
     // The shows and books: the direct children of each Books library, as in the Books tabs.
     private suspend fun allBookRoots(): List<VoiceCandidate> {
